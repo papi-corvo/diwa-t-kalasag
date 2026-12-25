@@ -87,7 +87,7 @@ animations = [{
 "duration": 1.0,
 "texture": SubResource("AtlasTexture_bv84f")
 }],
-"loop": true,
+"loop": 1,
 "name": &"idle",
 "speed": 7.5
 }, {
@@ -116,7 +116,7 @@ animations = [{
 "duration": 1.0,
 "texture": SubResource("AtlasTexture_qljtw")
 }],
-"loop": true,
+"loop": 1,
 "name": &"walk",
 "speed": 10.0
 }]
@@ -144,3 +144,6 @@ shape = SubResource("CapsuleShape2D_5mkxb")
 position = Vector2(0, -26)
 zoom = Vector2(4, 4)
 process_callback = 0
+position_smoothing_enabled = true
+position_smoothing_speed = 2.0
+rotation_smoothing_enabled = true

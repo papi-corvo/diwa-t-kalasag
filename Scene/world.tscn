@@ -9,8 +9,8 @@
 [ext_resource type="Texture2D" uid="uid://c2okb4v262kvf" path="res://Assets/From_Aseprite/structures.png" id="3_ol2hl"]
 [ext_resource type="Texture2D" uid="uid://6i7eyiyuq22q" path="res://Assets/background/background_layer_3.png" id="4_ol2hl"]
 [ext_resource type="Script" uid="uid://bfqn72ownq1x7" path="res://Script/TestSubjects.cs" id="5_tsubj"]
-[ext_resource type="PackedScene" path="res://Scene/TestSubjects/StructureTest.tscn" id="6_struct"]
-[ext_resource type="PackedScene" path="res://Scene/TestSubjects/NpcTest.tscn" id="7_npc"]
+[ext_resource type="PackedScene" uid="uid://csyd5w5ecb6lo" path="res://Scene/TestSubjects/StructureTest.tscn" id="6_struct"]
+[ext_resource type="PackedScene" uid="uid://rp00qmcggii7" path="res://Scene/TestSubjects/NpcTest.tscn" id="7_npc"]
 [ext_resource type="Shader" uid="uid://2ab8x3ikrk17" path="res://Shaders/ilog_water.gdshader" id="8_water"]
 [ext_resource type="Script" uid="uid://dgsgdfyrol2oe" path="res://Script/Ilog.cs" id="9_ilog"]
 
@@ -1264,7 +1264,7 @@ sources/0 = SubResource("TileSetAtlasSource_ddf65")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ilog"]
 shader = ExtResource("8_water")
-shader_parameter/surface_y = 85.25
+shader_parameter/surface_y = 89.0
 shader_parameter/depth_range = 100.0
 shader_parameter/pixel_size = 1.0
 shader_parameter/wave_strength = 3.0
@@ -1333,8 +1333,8 @@ shape = SubResource("WorldBoundaryShape2D_emx41")
 [node name="Ilog" type="Polygon2D" parent="." unique_id=1707737695]
 z_index = 3
 material = SubResource("ShaderMaterial_ilog")
-position = Vector2(167, 123.12501)
-scale = Vector2(6.0625, 0.7575)
+position = Vector2(167, 125.00001)
+scale = Vector2(6.0625, 0.7200001)
 polygon = PackedVector2Array(-80, -50, -0.18106079, -50.000008, 80, -50, 80, -0.8114166, 80, 50, 0.021961212, 50, -80, 50, -79.99999, -0.09486389)
 script = ExtResource("9_ilog")
 

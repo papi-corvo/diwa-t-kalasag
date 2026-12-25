@@ -1,20 +1,96 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://rp00qmcggii7"]
 
-[ext_resource type="Script" path="res://Script/Npc.cs" id="1_npc"]
+[ext_resource type="Script" uid="uid://yetwiym4u8ew" path="res://Script/Npc.cs" id="1_npc"]
+[ext_resource type="Texture2D" uid="uid://crahicmsee3rp" path="res://Assets/From_Aseprite/animations-Sheet.png" id="2_sheet"]
 
-[node name="NpcTest" type="Node2D"]
+[sub_resource type="AtlasTexture" id="AtlasTexture_idle1"]
+atlas = ExtResource("2_sheet")
+region = Rect2(12, 4, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_idle2"]
+atlas = ExtResource("2_sheet")
+region = Rect2(44, 4, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_idle3"]
+atlas = ExtResource("2_sheet")
+region = Rect2(76, 4, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_idle4"]
+atlas = ExtResource("2_sheet")
+region = Rect2(108, 4, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_walk1"]
+atlas = ExtResource("2_sheet")
+region = Rect2(12, 36, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_walk2"]
+atlas = ExtResource("2_sheet")
+region = Rect2(44, 35, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_walk3"]
+atlas = ExtResource("2_sheet")
+region = Rect2(76, 36, 9, 25)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_walk4"]
+atlas = ExtResource("2_sheet")
+region = Rect2(108, 35, 9, 25)
+
+[sub_resource type="SpriteFrames" id="SpriteFrames_npc"]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_idle1")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_idle2")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_idle3")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_idle4")
+}],
+"loop": 1,
+"name": &"idle",
+"speed": 3.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_walk1")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_walk2")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_walk3")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_walk4")
+}],
+"loop": 1,
+"name": &"walk",
+"speed": 4.5
+}]
+
+[node name="NpcTest" type="Node2D" unique_id=879035304]
 script = ExtResource("1_npc")
 
-[node name="Body" type="Polygon2D" parent="."]
+[node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="." unique_id=925169243]
+sprite_frames = SubResource("SpriteFrames_npc")
+animation = &"walk"
+autoplay = "idle"
+frame_progress = 0.20492882
+centered = false
+offset = Vector2(-4, -25)
 
-[node name="Carry" type="Polygon2D" parent="."]
+[node name="Carry" type="Polygon2D" parent="." unique_id=1656517388]
 visible = false
 
-[node name="Name" type="Label" parent="."]
+[node name="Name" type="Label" parent="." unique_id=1847033720]
 offset_left = -60.0
-offset_top = -32.0
+offset_top = -40.0
 offset_right = 60.0
-offset_bottom = -18.0
+offset_bottom = -26.0
 theme_override_font_sizes/font_size = 8
 text = "Kababayan"
 horizontal_alignment = 1

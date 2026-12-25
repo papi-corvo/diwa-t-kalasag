@@ -39,6 +39,23 @@ Setting rules:
 
 The player moves in `_PhysicsProcess`. There is no jump yet.
 
+### Movement feel (glide to stop)
+
+The player and the NPCs ease to a stop, like Kingdom Two Crowns, instead of
+halting on the same frame.
+
+- Player (`PLayerMovement.cs`): `Accel` 600 px/s², `Decel` 140 px/s².
+  Let go at 50 px/s → stops in 0.36 s after about 9 px. Let go at sprint
+  85 px/s → 0.61 s after about 26 px. Turn around: brake to 0, then step the
+  other way, about 0.44 s in total. The walk pose stays on while
+  `|velocity.X| > 6` px/s (about 0.3 s after let go at walk speed); idle
+  starts when slower.
+- NPCs (`Npc.MoveX`): speed is `min(speed, √(2 · 60 · distance))`, so the walk
+  eases off over the last `speed² / 120` px: about 13.3 px at 40 px/s (0.67 s)
+  and about 2.1 px at 16 px/s (0.27 s). The NPC lands exactly on its spot
+  (stand, farm, drop, guard post). Kababayan also stands 0.3 s (`PatrolPause`)
+  at each end of its patrol before it turns back.
+
 ## Scene layout — `Scene/world.tscn`
 
 ```
@@ -88,20 +105,39 @@ made the 4x pixel art shimmer.
 
 | File | What it does |
 |---|---|
-| `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), gravity, sprite flip, idle/walk animation, QuickExit quit. |
+| `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
 | `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only. Shapes and name label are set in code. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan pauses 0.3 s at patrol ends. Shapes and name label are set in code. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, label, collision. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
 
-## Test subjects (placeholder shapes for NPCs and structures)
+## Test subjects (NPC sprites and placeholder structure shapes)
 
-These stand in for real NPCs and structures until pixel art is ready. They are
-plain Godot shapes with a name label. The prefabs are:
+NPCs use their pixel art. Structures still use plain Godot shapes with a name
+label until their art is ready. The prefabs are:
 
-- `Scene/TestSubjects/NpcTest.tscn` — `Node2D` + `Body` (Polygon2D) + `Carry` (Polygon2D) + `Name` (Label).
+- `Scene/TestSubjects/NpcTest.tscn` — `Node2D` + `AnimatedSprite2D` + `Carry` (Polygon2D) + `Name` (Label).
 - `Scene/TestSubjects/StructureTest.tscn` — `StaticBody2D` + `Body` + `CollisionShape2D` + `Name` + `ProgressBg` + `ProgressFill`.
+
+### NPC animations
+
+All NPCs use the grey-shirt man sheet `Assets/From_Aseprite/animations-Sheet.png`
+(128x64, 4 columns x 2 rows, 32x64 cells). The `AnimatedSprite2D` in
+`NpcTest.tscn` has two 4-frame looping animations at 5 fps (200 ms per frame, as
+authored in `animations.aseprite`):
+
+| Animation | Sheet row | Frames (9x25 regions, x at 12 / 44 / 76 / 108) |
+|---|---|---|
+| `idle` | top, y 4 | 4 frames, body bobs 1 px |
+| `walk` | bottom, y 36 for frames 1 and 3, y 35 for frames 2 and 4 | 4 frames: stride left, pass, stride right, pass |
+
+Every frame is cut 9x25 with the feet on the bottom row. The sprite has
+`centered = false` and `offset = (-4, -25)`, so the feet sit on the node origin
+(ground line y = 64). `Npc.cs` plays `walk` while the NPC moves and `idle`
+while it stands. It flips the sprite and the carry box to face the walk
+direction. Roles show by the name label only; the old coloured placeholder
+shapes are gone.
 
 ### Places (nodes in `YSort/TestSubjects`)
 
@@ -122,12 +158,12 @@ Built places show their own colour and name.
 Start at x = 190, 208, 226, 244 on y = 64. As Kababayan they patrol 12 px left
 and right of home at 16 px/s.
 
-| Role | Value | Shape | Job |
+| Role | Value | Look | Job |
 |---|---|---|---|
-| Kababayan | 0 | tan circle, r 6 | Idles/paces. Press E within 42 px to recruit. |
-| Manggagawa | 1 | blue rectangle 12x16 | Walks to a blueprint, stands 30 px left of it, adds 25%/s (4 s per build). Takes the next job when done. |
-| Magsasaka | 2 | green circle, r 6 | Walks to the Bukid (x - 36), works 3 s, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
-| Tanod | 3 | red circle, r 6.5 | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
+| Kababayan | 0 | Grey-shirt man, `Kababayan` label | Idles/paces. Press E within 42 px to recruit. |
+| Manggagawa | 1 | Grey-shirt man, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, adds 25%/s (4 s per build). Takes the next job when done. |
+| Magsasaka | 2 | Grey-shirt man, `Magsasaka` label | Walks to the Bukid (x - 36), works 3 s, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
+| Tanod | 3 | Grey-shirt man, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
 
 ### Job rules
 
@@ -139,8 +175,9 @@ the first open job in this order:
 3. Built Bantayan with no Tanod yet → **Tanod**.
 4. Nothing open → stays **Kababayan** and paces near Siga.
 
-Job assignment lives in `TestSubjects.TryGiveJob`. Walking speed is 40 px/s.
-NPCs do not collide with anything; they walk on the ground line only.
+Job assignment lives in `TestSubjects.TryGiveJob`. Walking speed is 40 px/s, with
+the glide to stop described under Movement feel. NPCs do not collide with
+anything; they walk on the ground line only.
 
 ### Collision note
 

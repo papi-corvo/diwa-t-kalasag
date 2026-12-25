@@ -1,15 +1,15 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://csyd5w5ecb6lo"]
 
-[ext_resource type="Script" path="res://Script/Structure.cs" id="1_str"]
+[ext_resource type="Script" uid="uid://blorh5kktjw78" path="res://Script/Structure.cs" id="1_str"]
 
-[node name="StructureTest" type="StaticBody2D"]
+[node name="StructureTest" type="StaticBody2D" unique_id=1788853488]
 script = ExtResource("1_str")
 
-[node name="Body" type="Polygon2D" parent="."]
+[node name="Body" type="Polygon2D" parent="." unique_id=559674067]
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1220193571]
 
-[node name="Name" type="Label" parent="."]
+[node name="Name" type="Label" parent="." unique_id=1286219925]
 offset_left = -70.0
 offset_top = -40.0
 offset_right = 70.0
@@ -18,7 +18,7 @@ theme_override_font_sizes/font_size = 8
 text = "Structure"
 horizontal_alignment = 1
 
-[node name="ProgressBg" type="ColorRect" parent="."]
+[node name="ProgressBg" type="ColorRect" parent="." unique_id=1736421739]
 visible = false
 offset_left = -22.0
 offset_top = -20.0
@@ -26,7 +26,7 @@ offset_right = 22.0
 offset_bottom = -16.0
 color = Color(0.12, 0.12, 0.12, 0.85)
 
-[node name="ProgressFill" type="ColorRect" parent="."]
+[node name="ProgressFill" type="ColorRect" parent="." unique_id=242935901]
 visible = false
 offset_left = -21.0
 offset_top = -19.0

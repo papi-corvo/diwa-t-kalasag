@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Script/Structure.cs" id="1_str"]
+
+[node name="StructureTest" type="StaticBody2D"]
+script = ExtResource("1_str")
+
+[node name="Body" type="Polygon2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+
+[node name="Name" type="Label" parent="."]
+offset_left = -70.0
+offset_top = -40.0
+offset_right = 70.0
+offset_bottom = -26.0
+theme_override_font_sizes/font_size = 8
+text = "Structure"
+horizontal_alignment = 1
+
+[node name="ProgressBg" type="ColorRect" parent="."]
+visible = false
+offset_left = -22.0
+offset_top = -20.0
+offset_right = 22.0
+offset_bottom = -16.0
+color = Color(0.12, 0.12, 0.12, 0.85)
+
+[node name="ProgressFill" type="ColorRect" parent="."]
+visible = false
+offset_left = -21.0
+offset_top = -19.0
+offset_right = -20.0
+offset_bottom = -17.0
+color = Color(0.95, 0.8, 0.2, 1)

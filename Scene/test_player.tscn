@@ -126,7 +126,6 @@ radius = 6.3646255
 height = 27.634678
 
 [node name="TestPlayer" type="CharacterBody2D" unique_id=309402762 node_paths=PackedStringArray("playerAnimations")]
-y_sort_enabled = true
 script = ExtResource("1_q3knt")
 playerAnimations = NodePath("AnimatedSprite2D")
 
@@ -137,7 +136,11 @@ autoplay = "idle"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1739167680]
 visible = false
-y_sort_enabled = true
 position = Vector2(0, 4)
 scale = Vector2(0.62847376, 0.868474)
 shape = SubResource("CapsuleShape2D_5mkxb")
+
+[node name="Camera2D" type="Camera2D" parent="." unique_id=1239319108]
+position = Vector2(0, -26)
+zoom = Vector2(4, 4)
+process_callback = 0

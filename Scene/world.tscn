@@ -8,6 +8,11 @@
 [ext_resource type="Texture2D" uid="uid://c167ivd15acq2" path="res://Assets/background/background_layer_2.png" id="3_37axr"]
 [ext_resource type="Texture2D" uid="uid://c2okb4v262kvf" path="res://Assets/From_Aseprite/structures.png" id="3_ol2hl"]
 [ext_resource type="Texture2D" uid="uid://6i7eyiyuq22q" path="res://Assets/background/background_layer_3.png" id="4_ol2hl"]
+[ext_resource type="Script" uid="uid://bfqn72ownq1x7" path="res://Script/TestSubjects.cs" id="5_tsubj"]
+[ext_resource type="PackedScene" path="res://Scene/TestSubjects/StructureTest.tscn" id="6_struct"]
+[ext_resource type="PackedScene" path="res://Scene/TestSubjects/NpcTest.tscn" id="7_npc"]
+[ext_resource type="Shader" uid="uid://2ab8x3ikrk17" path="res://Shaders/ilog_water.gdshader" id="8_water"]
+[ext_resource type="Script" uid="uid://dgsgdfyrol2oe" path="res://Script/Ilog.cs" id="9_ilog"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1257,9 +1262,46 @@ sources/0 = SubResource("TileSetAtlasSource_ddf65")
 
 [sub_resource type="WorldBoundaryShape2D" id="WorldBoundaryShape2D_emx41"]
 
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ilog"]
+shader = ExtResource("8_water")
+shader_parameter/surface_y = 85.25
+shader_parameter/depth_range = 100.0
+shader_parameter/pixel_size = 1.0
+shader_parameter/wave_strength = 3.0
+shader_parameter/wave_speed = 1.0
+shader_parameter/reflectivity = 0.62
+shader_parameter/sparkle_strength = 0.9
+shader_parameter/shallow_color = Color(0.11, 0.4, 0.48, 1)
+shader_parameter/deep_color = Color(0.03, 0.14, 0.22, 1)
+shader_parameter/foam_color = Color(0.8, 0.95, 0.96, 1)
+
 [node name="World" type="Node2D" unique_id=1983923238 node_paths=PackedStringArray("FPS")]
 script = ExtResource("1_ddf65")
-FPS = NodePath("WithYsort/FPS")
+FPS = NodePath("HUD/FPS")
+
+[node name="Background" type="Node2D" parent="." unique_id=1466063335]
+visible = false
+
+[node name="ParallaxLayer" type="Parallax2D" parent="Background" unique_id=797350265]
+scroll_scale = Vector2(0.2, 0.2)
+repeat_size = Vector2(640, 0)
+
+[node name="Sprite2D" type="Sprite2D" parent="Background/ParallaxLayer" unique_id=772051258]
+texture = ExtResource("2_pcvp0")
+
+[node name="ParallaxLayer2" type="Parallax2D" parent="Background" unique_id=66947938]
+scroll_scale = Vector2(0.3, 0.3)
+repeat_size = Vector2(640, 0)
+
+[node name="Sprite2D" type="Sprite2D" parent="Background/ParallaxLayer2" unique_id=1161302820]
+texture = ExtResource("3_37axr")
+
+[node name="ParallaxLayer3" type="Parallax2D" parent="Background" unique_id=2113936996]
+scroll_scale = Vector2(0.5, 0.5)
+repeat_size = Vector2(640, 0)
+
+[node name="Sprite2D" type="Sprite2D" parent="Background/ParallaxLayer3" unique_id=1560601257]
+texture = ExtResource("4_ol2hl")
 
 [node name="TileMap_Layers" type="Node2D" parent="." unique_id=1025890902]
 
@@ -1282,62 +1324,91 @@ tile_set = SubResource("TileSet_ddf65")
 tile_map_data = PackedByteArray("AAAIAAIAAAABAAMAAAAIAAMAAAABAAQAAAAJAAIAAAAEAAMAAAAJAAMAAAAEAAQAAAAKAAIAAAAFAAMAAAAKAAMAAAAFAAQAAAALAAIAAAAGAAMAAAALAAMAAAAGAAQAAAAMAAIAAAAEAAMAAAAMAAMAAAAEAAQAAAANAAIAAAAFAAMAAAANAAMAAAAFAAQAAAAOAAIAAAAGAAMAAAAOAAMAAAAGAAQAAAAPAAIAAAAEAAMAAAAPAAMAAAAEAAQAAAAQAAIAAAAFAAMAAAAQAAMAAAAFAAQAAAARAAIAAAAGAAMAAAARAAMAAAAGAAQAAAASAAIAAAAEAAMAAAASAAMAAAAEAAQAAAATAAIAAAAFAAMAAAATAAMAAAAFAAQAAAAUAAIAAAAGAAMAAAAUAAMAAAAGAAQAAAAQAAEAAAAIAAAAAAAVAAIAAAACAAMAAAAVAAMAAAACAAQAAAA=")
 tile_set = SubResource("TileSet_h7cfj")
 
-[node name="Platform_Collision_Holder" type="StaticBody2D" parent="." unique_id=5814016]
-position = Vector2(-1, 1.035)
+[node name="Ground" type="StaticBody2D" parent="." unique_id=5814016]
+position = Vector2(0, 64)
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform_Collision_Holder" unique_id=322130779]
-position = Vector2(0, 63)
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Ground" unique_id=322130779]
 shape = SubResource("WorldBoundaryShape2D_emx41")
 
-[node name="NoYsort" type="Node2D" parent="." unique_id=1844937263]
+[node name="Ilog" type="Polygon2D" parent="." unique_id=1707737695]
+z_index = 3
+material = SubResource("ShaderMaterial_ilog")
+position = Vector2(167, 123.12501)
+scale = Vector2(6.0625, 0.7575)
+polygon = PackedVector2Array(-80, -50, -0.18106079, -50.000008, 80, -50, 80, -0.8114166, 80, 50, 0.021961212, 50, -80, 50, -79.99999, -0.09486389)
+script = ExtResource("9_ilog")
 
-[node name="WithYsort" type="Node2D" parent="." unique_id=152311454]
+[node name="YSort" type="Node2D" parent="." unique_id=152311454]
 y_sort_enabled = true
 
-[node name="FPS" type="Label" parent="WithYsort" unique_id=1479131638]
-z_index = 10
-texture_filter = 1
-offset_left = 47.000008
-offset_top = 567.0
-offset_right = 87.00001
-offset_bottom = 590.0
-scale = Vector2(0.44075507, 0.44075507)
-theme_override_font_sizes/font_size = 12
-
-[node name="TestPlayer" parent="WithYsort" unique_id=309402762 instance=ExtResource("2_dlwip")]
+[node name="TestPlayer" parent="YSort" unique_id=309402762 instance=ExtResource("2_dlwip")]
 z_index = 1
+position = Vector2(0, 10)
 
-[node name="Camera2D2" type="Camera2D" parent="WithYsort/TestPlayer" unique_id=1239319108]
-position = Vector2(0, -26)
-zoom = Vector2(4, 4)
-position_smoothing_enabled = true
-position_smoothing_speed = 1.0
-rotation_smoothing_enabled = true
-rotation_smoothing_speed = 3.0
+[node name="TestSubjects" type="Node2D" parent="YSort" unique_id=861442940 node_paths=PackedStringArray("InfoLabel", "HintLabel")]
+script = ExtResource("5_tsubj")
+InfoLabel = NodePath("../../HUD/Info")
+HintLabel = NodePath("../../HUD/Hint")
 
-[node name="ParallaxBackground" type="ParallaxBackground" parent="." unique_id=1466063335]
-visible = false
+[node name="Siga" parent="YSort/TestSubjects" unique_id=1333818153 instance=ExtResource("6_struct")]
+position = Vector2(160, 64)
 
-[node name="ParallaxLayer" type="ParallaxLayer" parent="ParallaxBackground" unique_id=797350265]
-position = Vector2(0, 5)
-motion_scale = Vector2(0.2, 0.2)
-motion_mirroring = Vector2(640, 0)
+[node name="Bantayan" parent="YSort/TestSubjects" unique_id=1608191179 instance=ExtResource("6_struct")]
+position = Vector2(290, 64)
+Kind = 1
 
-[node name="Sprite2D" type="Sprite2D" parent="ParallaxBackground/ParallaxLayer" unique_id=772051258]
-texture = ExtResource("2_pcvp0")
+[node name="BahayKubo" parent="YSort/TestSubjects" unique_id=531454999 instance=ExtResource("6_struct")]
+position = Vector2(350, 64)
+Kind = 2
+StartBuilt = false
 
-[node name="ParallaxLayer2" type="ParallaxLayer" parent="ParallaxBackground" unique_id=66947938]
-position = Vector2(0, 5)
-motion_scale = Vector2(0.3, 0.3)
-motion_mirroring = Vector2(640, 0)
+[node name="Bukid" parent="YSort/TestSubjects" unique_id=75185303 instance=ExtResource("6_struct")]
+position = Vector2(420, 64)
+Kind = 3
+StartBuilt = false
 
-[node name="Sprite2D" type="Sprite2D" parent="ParallaxBackground/ParallaxLayer2" unique_id=1161302820]
-texture = ExtResource("3_37axr")
+[node name="Bakod" parent="YSort/TestSubjects" unique_id=748898215 instance=ExtResource("6_struct")]
+position = Vector2(500, 64)
+Kind = 4
+StartBuilt = false
 
-[node name="ParallaxLayer3" type="ParallaxLayer" parent="ParallaxBackground" unique_id=2113936996]
-position = Vector2(0, 5)
-motion_scale = Vector2(0.5, 0.5)
-motion_mirroring = Vector2(640, 0)
+[node name="Kababayan1" parent="YSort/TestSubjects" unique_id=1327589397 instance=ExtResource("7_npc")]
+position = Vector2(190, 64)
 
-[node name="Sprite2D" type="Sprite2D" parent="ParallaxBackground/ParallaxLayer3" unique_id=1560601257]
-texture = ExtResource("4_ol2hl")
+[node name="Kababayan2" parent="YSort/TestSubjects" unique_id=205182839 instance=ExtResource("7_npc")]
+position = Vector2(208, 64)
+
+[node name="Kababayan3" parent="YSort/TestSubjects" unique_id=735909641 instance=ExtResource("7_npc")]
+position = Vector2(226, 64)
+
+[node name="Kababayan4" parent="YSort/TestSubjects" unique_id=700333101 instance=ExtResource("7_npc")]
+position = Vector2(244, 64)
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=58213674]
+
+[node name="FPS" type="Label" parent="HUD" unique_id=1479131638]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 136.0
+offset_bottom = 38.0
+theme_override_font_sizes/font_size = 16
+text = "FPS: --"
+
+[node name="Info" type="Label" parent="HUD" unique_id=1517206814]
+offset_left = 16.0
+offset_top = 40.0
+offset_right = 256.0
+offset_bottom = 64.0
+theme_override_font_sizes/font_size = 14
+text = "Ani: 0"
+
+[node name="Hint" type="Label" parent="HUD" unique_id=2090889632]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -44.0
+offset_right = 416.0
+offset_bottom = -16.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 14

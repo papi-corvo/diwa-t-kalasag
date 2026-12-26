@@ -20,6 +20,10 @@ public partial class Npc : Node2D
     private const float WalkDecel = 60f; // px/s²: the walk eases to a stop over the last speed² / (2 · WalkDecel) px
     private const float BuildRate = 25f; // percent per second: one blueprint takes 4 seconds
     private const float FarmWorkTime = 3f;
+    private const float WorkBeatBuild = 0.24f; // seconds per hammer hit
+    private const float WorkBeatFarm = 0.45f; // seconds per hoe stroke
+    private const float WorkDipPart = 0.35f; // part of each beat the body dips
+    private const float WorkDip = 1f; // px the body dips on each work beat
     private const float SpriteHeight = 25f;
 
     private TestSubjects hub;
@@ -36,9 +40,14 @@ public partial class Npc : Node2D
     private float currentSpeed;
     private int facing = 1;
     private string currentAnim = "";
+    private bool working;
+    private float workClock;
 
     private AnimatedSprite2D sprite;
     private Polygon2D carry;
+    private Node2D tool;
+    private Polygon2D toolShaft;
+    private Polygon2D toolHead;
     private Label nameLabel;
 
     public void Setup(TestSubjects owner, Structure homeStructure, float startGroundY)
@@ -52,6 +61,14 @@ public partial class Npc : Node2D
         carry = GetNode<Polygon2D>("Carry");
         nameLabel = GetNode<Label>("Name");
 
+        // Role tool (hammer, hoe, spear), shaped in code like the carry box.
+        tool = new Node2D { Name = "Tool" };
+        toolShaft = new Polygon2D { Name = "Shaft" };
+        toolHead = new Polygon2D { Name = "Head" };
+        tool.AddChild(toolShaft);
+        tool.AddChild(toolHead);
+        AddChild(tool);
+
         // Crop box held in the right hand of the sprite.
         carry.Polygon = new[]
         {
@@ -60,7 +77,7 @@ public partial class Npc : Node2D
         carry.Color = new Color(0.96f, 0.85f, 0.30f);
         SetCarry(false);
         ApplyRoleVisual();
-        UpdateSprite();
+        UpdateSprite(0f);
 
         // Start each NPC on its own beat, so the group does not move in sync.
         patrolDir = GD.Randf() < 0.5f ? -1f : 1f;
@@ -75,6 +92,8 @@ public partial class Npc : Node2D
         target = jobTarget;
         workTimer = 0f;
         patrolWait = 0f;
+        working = false;
+        workClock = 0f;
         carrying = false;
         SetCarry(false);
         ApplyRoleVisual();
@@ -85,6 +104,8 @@ public partial class Npc : Node2D
         Role = NpcRole.Kababayan;
         target = null;
         patrolWait = 0f;
+        working = false;
+        workClock = 0f;
         carrying = false;
         SetCarry(false);
         homeX = home != null ? home.Position.X + 30f : Position.X;
@@ -102,6 +123,7 @@ public partial class Npc : Node2D
         Position = new Vector2(Position.X, groundY);
         walking = false;
         currentSpeed = 0f;
+        working = false;
 
         switch (Role)
         {
@@ -119,7 +141,7 @@ public partial class Npc : Node2D
                 break;
         }
 
-        UpdateSprite();
+        UpdateSprite(dt);
     }
 
     private void Patrol(float dt)
@@ -153,6 +175,7 @@ public partial class Npc : Node2D
             return;
         }
 
+        working = true;
         target.AddBuildProgress(BuildRate * dt);
         if (target.State == StructureState.Built)
         {
@@ -184,6 +207,7 @@ public partial class Npc : Node2D
 
         if (workTimer > 0f)
         {
+            working = true;
             workTimer -= dt;
             if (workTimer <= 0f)
             {
@@ -246,9 +270,10 @@ public partial class Npc : Node2D
     private void SetCarry(bool on)
     {
         carry.Visible = on;
+        UpdateToolVisibility();
     }
 
-    private void UpdateSprite()
+    private void UpdateSprite(float dt)
     {
         string anim = walking ? "walk" : "idle";
         if (currentAnim != anim || !sprite.IsPlaying())
@@ -259,7 +284,32 @@ public partial class Npc : Node2D
         sprite.FlipH = facing < 0;
         // Match the walk playback to the real ground speed, so the feet do not slide.
         sprite.SpeedScale = walking ? Mathf.Clamp(currentSpeed / NaturalSpeed, SpeedScaleMin, SpeedScaleMax) : 1f;
-        carry.Scale = new Vector2(facing < 0 ? -1f : 1f, 1f);
+
+        // Work beat: the body dips 1 px on each hammer hit or hoe stroke.
+        float bob = 0f;
+        if (working)
+        {
+            workClock += dt;
+            float beat = Role == NpcRole.Magsasaka ? WorkBeatFarm : WorkBeatBuild;
+            if (workClock % beat < beat * WorkDipPart)
+            {
+                bob = WorkDip;
+            }
+        }
+        else
+        {
+            workClock = 0f;
+        }
+        sprite.Position = new Vector2(0f, bob);
+
+        // Old frames 2 and 4 (index 1 and 3) of both animations dip the body, so the
+        // carried crop and the tool ride 1 px lower there and stay in the hand.
+        float ride = bob + (sprite.Frame % 2 == 1 ? 1f : 0f);
+        float flip = facing < 0 ? -1f : 1f;
+        carry.Position = new Vector2(0f, ride);
+        carry.Scale = new Vector2(flip, 1f);
+        tool.Position = new Vector2(0f, ride);
+        tool.Scale = new Vector2(flip, 1f);
     }
 
     private void ApplyRoleVisual()
@@ -267,5 +317,58 @@ public partial class Npc : Node2D
         nameLabel.Text = Role.ToString();
         nameLabel.Position = new Vector2(-60f, -SpriteHeight - 15f);
         nameLabel.Size = new Vector2(120f, 14f);
+        SetTool(Role);
+        UpdateToolVisibility();
+    }
+
+    private static Vector2[] Rect(float x, float y, float w, float h)
+    {
+        return new[]
+        {
+            new Vector2(x, y), new Vector2(x + w, y), new Vector2(x + w, y + h), new Vector2(x, y + h)
+        };
+    }
+
+    // Role tool in the right hand (x 5..6 px from the feet, y negative is up).
+    private void SetTool(NpcRole role)
+    {
+        Color wood = new Color(0.45f, 0.30f, 0.16f);
+        Color steel = new Color(0.62f, 0.64f, 0.68f);
+        switch (role)
+        {
+            case NpcRole.Manggagawa: // hammer
+                toolShaft.Polygon = Rect(5f, -16f, 1f, 9f);
+                toolShaft.Color = wood;
+                toolHead.Polygon = Rect(2f, -19f, 7f, 3f);
+                toolHead.Color = steel;
+                break;
+            case NpcRole.Magsasaka: // hoe
+                toolShaft.Polygon = Rect(5f, -19f, 1f, 16f);
+                toolShaft.Color = wood;
+                toolHead.Polygon = Rect(6f, -6f, 4f, 3f);
+                toolHead.Color = steel;
+                break;
+            case NpcRole.Tanod: // spear
+                toolShaft.Polygon = Rect(5f, -26f, 1f, 23f);
+                toolShaft.Color = wood;
+                toolHead.Polygon = new[]
+                {
+                    new Vector2(4f, -26f), new Vector2(7f, -26f), new Vector2(7f, -30f),
+                    new Vector2(5.5f, -33f), new Vector2(4f, -30f)
+                };
+                toolHead.Color = steel;
+                break;
+            default:
+                toolShaft.Polygon = new Vector2[0];
+                toolHead.Polygon = new Vector2[0];
+                break;
+        }
+    }
+
+    private void UpdateToolVisibility()
+    {
+        bool hasTool = Role == NpcRole.Manggagawa || Role == NpcRole.Magsasaka || Role == NpcRole.Tanod;
+        bool busyHands = Role == NpcRole.Magsasaka && carrying; // the hoe is put away while the crop is carried
+        tool.Visible = hasTool && !busyHands;
     }
 }

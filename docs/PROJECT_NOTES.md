@@ -138,9 +138,28 @@ All NPCs use the grey-shirt man sheet `Assets/From_Aseprite/animations-Sheet.png
 Every frame is cut 9x25 with the feet on the bottom row. The sprite has
 `centered = false` and `offset = (-4, -25)`, so the feet sit on the node origin
 (ground line y = 64). `Npc.cs` plays `walk` while the NPC moves and `idle`
-while it stands. It flips the sprite and the carry box to face the walk
-direction. Roles show by the name label only; the old coloured placeholder
-shapes are gone.
+while it stands. It flips the sprite, the carry box and the role tool to face
+the walk direction.
+
+Each role also carries a small tool drawn in code, the same way as the carry
+box (1 px wood-brown shaft, steel head, right hand at x 5..6 px):
+
+| Role | Tool | Shape (px, relative to the feet) |
+|---|---|---|
+| Kababayan | none | — |
+| Manggagawa | hammer | 1x9 shaft, 7x3 head across the top |
+| Magsasaka | hoe | 1x16 shaft, 4x3 blade at the bottom, pointing forward |
+| Tanod | spear | 1x23 shaft, leaf tip up to 7 px above the head |
+
+The Magsasaka puts the hoe away while carrying a crop (the carry box is drawn
+in the same hand).
+
+Work motion: `sprite.Position.Y` dips 1 px for the first 35% of each beat
+while the NPC works (`WorkDip`) — every 0.24 s for the Manggagawa hammer
+(`WorkBeatBuild`) and every 0.45 s for the Magsasaka hoe (`WorkBeatFarm`).
+The carry box and the tool ride the same dip. While walking they sit 1 px
+lower on the short frames (old sheet frames 2 and 4) so they stay in the
+hand.
 
 Walk speed and playback are tied together (`NaturalSpeed` = 9 px/s):
 `SpeedScale = clamp(speed / 9, 0.6, 2.2)` while walking, and 1 while standing.
@@ -174,9 +193,9 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 | Role | Value | Look | Job |
 |---|---|---|---|
 | Kababayan | 0 | Grey-shirt man, `Kababayan` label | Idles/paces. Press E within 42 px to recruit. |
-| Manggagawa | 1 | Grey-shirt man, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, adds 25%/s (4 s per build). Takes the next job when done. |
-| Magsasaka | 2 | Grey-shirt man, `Magsasaka` label | Walks to the Bukid (x - 36), works 3 s, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
-| Tanod | 3 | Grey-shirt man, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
+| Manggagawa | 1 | Grey-shirt man, hammer, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, hammers 25%/s (4 s per build). Takes the next job when done. |
+| Magsasaka | 2 | Grey-shirt man, hoe, `Magsasaka` label | Walks to the Bukid (x - 36), hoes for 3 s, puts the hoe away, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
+| Tanod | 3 | Grey-shirt man, spear, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
 
 ### Job rules
 

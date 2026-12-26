@@ -51,10 +51,12 @@ halting on the same frame.
   `|velocity.X| > 6` px/s (about 0.3 s after let go at walk speed); idle
   starts when slower.
 - NPCs (`Npc.MoveX`): speed is `min(speed, √(2 · 60 · distance))`, so the walk
-  eases off over the last `speed² / 120` px: about 13.3 px at 40 px/s (0.67 s)
-  and about 2.1 px at 16 px/s (0.27 s). The NPC lands exactly on its spot
-  (stand, farm, drop, guard post). Kababayan also stands 0.3 s (`PatrolPause`)
-  at each end of its patrol before it turns back.
+  eases off over the last `speed² / 120` px: about 3.3 px at 20 px/s (0.33 s)
+  and about 1.6 px at 14 px/s (0.23 s). The NPC lands exactly on its spot
+  (stand, farm, drop, guard post). Kababayan also stands a random 1.2–1.9 s
+  (`PatrolPauseMin` / `PatrolPauseMax`) at each end of its patrol before it
+  turns back; that is long enough to show a full idle breath (one loop is
+  1.33 s).
 
 ## Scene layout — `Scene/world.tscn`
 
@@ -108,7 +110,7 @@ made the 4x pixel art shimmer.
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
 | `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan pauses 0.3 s at patrol ends. Shapes and name label are set in code. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes and name label are set in code. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, label, collision. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
 
@@ -123,9 +125,10 @@ label until their art is ready. The prefabs are:
 ### NPC animations
 
 All NPCs use the grey-shirt man sheet `Assets/From_Aseprite/animations-Sheet.png`
-(128x64, 4 columns x 2 rows, 32x64 cells). The `AnimatedSprite2D` in
-`NpcTest.tscn` has two 4-frame looping animations at 5 fps (200 ms per frame, as
-authored in `animations.aseprite`):
+(128x64, 4 columns x 2 rows, 32x32 cells). The `AnimatedSprite2D` in
+`NpcTest.tscn` has two 4-frame looping animations, timed as authored in
+`animations.aseprite`: `idle` at 3 fps (loop 1.33 s) and `walk` at 4.5 fps
+(loop 0.889 s):
 
 | Animation | Sheet row | Frames (9x25 regions, x at 12 / 44 / 76 / 108) |
 |---|---|---|
@@ -138,6 +141,16 @@ Every frame is cut 9x25 with the feet on the bottom row. The sprite has
 while it stands. It flips the sprite and the carry box to face the walk
 direction. Roles show by the name label only; the old coloured placeholder
 shapes are gone.
+
+Walk speed and playback are tied together (`NaturalSpeed` = 9 px/s):
+`SpeedScale = clamp(speed / 9, 0.6, 2.2)` while walking, and 1 while standing.
+At `WalkSpeed` 20 px/s the walk plays at 2.2x (about 10 fps, 0.4 s per cycle);
+at `PatrolSpeed` 14 px/s it plays at 1.56x (7 fps). This keeps the feet from
+sliding, because the old 4-frame walk only covers about 8 px of stride per
+cycle (9 px/s at its authored 4.5 fps). Each NPC starts on a random idle
+frame, a random patrol direction and a random first pause, so four Kababayan
+do not breathe or pace in sync. A Kababayan picks a random 6–12 px spot on the
+other side of home at each patrol end.
 
 ### Places (nodes in `YSort/TestSubjects`)
 
@@ -155,8 +168,8 @@ Built places show their own colour and name.
 
 ### Villagers (nodes `Kababayan1..4`)
 
-Start at x = 190, 208, 226, 244 on y = 64. As Kababayan they patrol 12 px left
-and right of home at 16 px/s.
+Start at x = 190, 208, 226, 244 on y = 64. As Kababayan they pace 6–12 px left
+or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 
 | Role | Value | Look | Job |
 |---|---|---|---|
@@ -175,7 +188,7 @@ the first open job in this order:
 3. Built Bantayan with no Tanod yet → **Tanod**.
 4. Nothing open → stays **Kababayan** and paces near Siga.
 
-Job assignment lives in `TestSubjects.TryGiveJob`. Walking speed is 40 px/s, with
+Job assignment lives in `TestSubjects.TryGiveJob`. Walking speed is 20 px/s, with
 the glide to stop described under Movement feel. NPCs do not collide with
 anything; they walk on the ground line only.
 

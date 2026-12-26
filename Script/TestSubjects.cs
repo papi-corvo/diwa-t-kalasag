@@ -68,6 +68,29 @@ public partial class TestSubjects : Node2D
         ani += amount;
     }
 
+    // How far the player is from a world x (positive = player is to the right).
+    public float PlayerOffsetFrom(float globalX)
+    {
+        return player != null ? player.GlobalPosition.X - globalX : 9999f;
+    }
+
+    // Distance to the nearest NPC ahead of self along dir (-1 left, +1 right); float.PositiveInfinity when none.
+    public float NpcGapAhead(Npc self, float dir)
+    {
+        float selfX = self.GlobalPosition.X;
+        float gap = float.PositiveInfinity;
+        foreach (Npc n in npcs)
+        {
+            if (n == self) continue;
+            float d = (n.GlobalPosition.X - selfX) * dir;
+            if (d > 0f && d < gap)
+            {
+                gap = d;
+            }
+        }
+        return gap;
+    }
+
     private void Recruit(Npc npc)
     {
         if (!TryGiveJob(npc))

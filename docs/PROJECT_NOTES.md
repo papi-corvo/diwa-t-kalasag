@@ -109,8 +109,8 @@ made the 4x pixel art shimmer.
 |---|---|
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
-| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes and name label are set in code. |
+| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes, tools, shadow, mark and name label are set in code. Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, label, collision. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
 
@@ -196,6 +196,23 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 | Manggagawa | 1 | Grey-shirt man, hammer, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, hammers 25%/s (4 s per build). Takes the next job when done. |
 | Magsasaka | 2 | Grey-shirt man, hoe, `Magsasaka` label | Walks to the Bukid (x - 36), hoes for 3 s, puts the hoe away, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
 | Tanod | 3 | Grey-shirt man, spear, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
+
+### Alive behaviour
+
+- Notice the player: a Kababayan within 40 px (`NoticeRange`) stops, turns to
+  the player, and keeps looking 0.9 s (`NoticeHold`) after the player leaves.
+  Then it goes on with its patrol.
+- Hop and mark: an NPC hops 3 px for 0.22 s (`HopHeight`, `HopTime`) when it
+  is recruited or takes a new job (`StartJob`), when it is left with no job
+  (`BecomeIdle`), and when a Magsasaka drops a crop at Siga. A yellow "!"
+  pops 3 px up over the head for 0.6 s (`MarkTime`) on `StartJob`.
+- Personal space: an NPC step is clamped so it stays 11 px behind the nearest
+  NPC ahead (`Spacing`, `TestSubjects.NpcGapAhead`), so a moving NPC ahead is
+  followed smoothly at that gap. If the NPC ahead stands still, a Kababayan
+  waits 0.5 s (`PatrolBlockedWait`), then turns back and picks a spot on the
+  other side of home. Workers (Manggagawa, Magsasaka, Tanod) wait 1 s
+  (`BlockedWait`), then walk past, because the other NPC may be working or
+  looking at the player. Idle Kababayan never overlap.
 
 ### Job rules
 

@@ -24,6 +24,14 @@ public partial class Npc : Node2D
     private const float WorkBeatFarm = 0.45f; // seconds per hoe stroke
     private const float WorkDipPart = 0.35f; // part of each beat the body dips
     private const float WorkDip = 1f; // px the body dips on each work beat
+    private const float NoticeRange = 40f; // px: a Kababayan stops and looks at the player
+    private const float NoticeHold = 0.9f; // seconds a Kababayan keeps looking after the player leaves
+    private const float Spacing = 11f; // px: stop when another NPC is this close ahead (the sprite is 9 px wide)
+    private const float BlockedWait = 1.0f; // seconds a worker waits behind an NPC before it walks past
+    private const float PatrolBlockedWait = 0.5f; // seconds a Kababayan waits at a blocked patrol end before turning back
+    private const float HopTime = 0.22f; // seconds one hop lasts
+    private const float HopHeight = 3f; // px
+    private const float MarkTime = 0.6f; // seconds the "!" stays above the head
     private const float SpriteHeight = 25f;
 
     private TestSubjects hub;
@@ -42,6 +50,10 @@ public partial class Npc : Node2D
     private string currentAnim = "";
     private bool working;
     private float workClock;
+    private float noticeTimer;
+    private float blockedFor;
+    private float hopTime;
+    private float markTime;
 
     private AnimatedSprite2D sprite;
     private Polygon2D carry;
@@ -49,6 +61,7 @@ public partial class Npc : Node2D
     private Polygon2D toolShaft;
     private Polygon2D toolHead;
     private Label nameLabel;
+    private Label mark;
 
     public void Setup(TestSubjects owner, Structure homeStructure, float startGroundY)
     {
@@ -68,6 +81,22 @@ public partial class Npc : Node2D
         tool.AddChild(toolShaft);
         tool.AddChild(toolHead);
         AddChild(tool);
+
+        // "!" over the head when the NPC is recruited or takes a new job.
+        mark = new Label
+        {
+            Name = "Mark",
+            Text = "!",
+            Position = new Vector2(-10f, -57f),
+            Size = new Vector2(20f, 12f),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Visible = false
+        };
+        mark.AddThemeFontSizeOverride("font_size", 10);
+        mark.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.3f));
+        mark.AddThemeColorOverride("font_outline_color", new Color(0.16f, 0.11f, 0.07f));
+        mark.AddThemeConstantOverride("outline_size", 2);
+        AddChild(mark);
 
         // Crop box held in the right hand of the sprite.
         carry.Polygon = new[]
@@ -95,8 +124,12 @@ public partial class Npc : Node2D
         working = false;
         workClock = 0f;
         carrying = false;
+        noticeTimer = 0f;
+        blockedFor = 0f;
         SetCarry(false);
         ApplyRoleVisual();
+        Hop();
+        ShowMark();
     }
 
     public void BecomeIdle()
@@ -112,7 +145,10 @@ public partial class Npc : Node2D
         patrolDir = Position.X >= homeX ? -1f : 1f;
         patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
         patrolWait = (float)GD.RandRange(0.2f, 0.8f);
+        noticeTimer = 0f;
+        blockedFor = 0f;
         ApplyRoleVisual();
+        Hop();
     }
 
     public override void _PhysicsProcess(double delta)
@@ -120,7 +156,6 @@ public partial class Npc : Node2D
         if (hub == null) return;
 
         float dt = (float)delta;
-        Position = new Vector2(Position.X, groundY);
         walking = false;
         currentSpeed = 0f;
         working = false;
@@ -141,23 +176,55 @@ public partial class Npc : Node2D
                 break;
         }
 
+        if (hopTime > 0f)
+        {
+            hopTime = Mathf.Max(0f, hopTime - dt);
+        }
+        if (markTime > 0f)
+        {
+            markTime = Mathf.Max(0f, markTime - dt);
+        }
+
         UpdateSprite(dt);
+        Position = new Vector2(Position.X, groundY - HopLift());
     }
 
     private void Patrol(float dt)
     {
+        float playerDx = hub.PlayerOffsetFrom(GlobalPosition.X);
+        if (Mathf.Abs(playerDx) <= NoticeRange)
+        {
+            // The player is close: stop and turn to look at them.
+            noticeTimer = NoticeHold;
+            facing = playerDx >= 0f ? 1 : -1;
+            blockedFor = 0f;
+            return;
+        }
+        if (noticeTimer > 0f)
+        {
+            noticeTimer -= dt;
+            return;
+        }
         if (patrolWait > 0f)
         {
             patrolWait -= dt;
             return;
         }
 
-        if (MoveX(patrolGoalX, PatrolSpeed, dt))
+        if (MoveX(patrolGoalX, PatrolSpeed, dt, false))
         {
             // Reached the patrol end. Turn back and pick a new spot on the other side of home.
             patrolDir = -patrolDir;
             patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
             patrolWait = (float)GD.RandRange(PatrolPauseMin, PatrolPauseMax);
+        }
+        else if (blockedFor >= PatrolBlockedWait)
+        {
+            // Someone stands at this patrol end: turn back instead of walking through.
+            blockedFor = 0f;
+            patrolDir = -patrolDir;
+            patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
+            patrolWait = (float)GD.RandRange(PatrolPauseMin, PatrolPauseMax) * 0.6f;
         }
     }
 
@@ -201,6 +268,7 @@ public partial class Npc : Node2D
                 carrying = false;
                 SetCarry(false);
                 hub.AddAni(1);
+                Hop();
             }
             return;
         }
@@ -239,7 +307,10 @@ public partial class Npc : Node2D
 
     // Walks toward targetX and returns true when it has settled on it.
     // Near the goal the speed falls to zero (glide to a stop), so the NPC does not cut off at full speed.
-    private bool MoveX(float targetX, float speed, float dt)
+    // The step is clamped so the NPC stays Spacing px behind another NPC ahead: a moving NPC
+    // ahead is followed smoothly, a standing one blocks. With passWhenBlocked the walk goes on
+    // after BlockedWait (workers may walk past someone who is working or looking at the player).
+    private bool MoveX(float targetX, float speed, float dt, bool passWhenBlocked = true)
     {
         float from = Position.X;
         float dist = targetX - from;
@@ -247,24 +318,65 @@ public partial class Npc : Node2D
 
         if (remaining < 0.001f)
         {
-            Position = new Vector2(targetX, groundY);
+            Position = new Vector2(targetX, Position.Y);
+            blockedFor = 0f;
             return true;
         }
 
+        float dir = Mathf.Sign(dist);
         float glideSpeed = Mathf.Min(speed, Mathf.Sqrt(2f * WalkDecel * remaining));
         float step = glideSpeed * dt;
+
+        float gap = hub.NpcGapAhead(this, dir);
+        if (gap < Spacing + step)
+        {
+            step = Mathf.Max(0f, gap - Spacing);
+        }
+
+        if (step <= 0f)
+        {
+            blockedFor += dt;
+            if (!passWhenBlocked || blockedFor < BlockedWait)
+            {
+                return false;
+            }
+            step = glideSpeed * dt; // waited long enough: walk past
+        }
+        else
+        {
+            blockedFor = 0f;
+        }
+
         walking = true;
-        currentSpeed = glideSpeed;
+        currentSpeed = step / dt;
         facing = dist > 0f ? 1 : -1;
 
         if (step >= remaining)
         {
-            Position = new Vector2(targetX, groundY);
+            Position = new Vector2(targetX, Position.Y);
             return true;
         }
 
-        Position = new Vector2(from + Mathf.Sign(dist) * step, groundY);
+        Position = new Vector2(from + dir * step, Position.Y);
         return false;
+    }
+
+    private void Hop()
+    {
+        hopTime = HopTime;
+    }
+
+    private void ShowMark()
+    {
+        markTime = MarkTime;
+    }
+
+    // Height of the hop above the ground line, 0 when standing.
+    private float HopLift()
+    {
+        if (hopTime <= 0f) return 0f;
+        float p = Mathf.Clamp(1f - hopTime / HopTime, 0f, 1f);
+        return HopHeight * Mathf.Sin(Mathf.Pi * p);
     }
 
     private void SetCarry(bool on)
@@ -310,6 +422,17 @@ public partial class Npc : Node2D
         carry.Scale = new Vector2(flip, 1f);
         tool.Position = new Vector2(0f, ride);
         tool.Scale = new Vector2(flip, 1f);
+
+        if (markTime > 0f)
+        {
+            float p = 1f - markTime / MarkTime;
+            mark.Visible = true;
+            mark.Position = new Vector2(-10f, -57f - 3f * p);
+        }
+        else
+        {
+            mark.Visible = false;
+        }
     }
 
     private void ApplyRoleVisual()

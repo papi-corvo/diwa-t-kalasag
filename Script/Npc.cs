@@ -32,6 +32,8 @@ public partial class Npc : Node2D
     private const float HopTime = 0.22f; // seconds one hop lasts
     private const float HopHeight = 3f; // px
     private const float MarkTime = 0.6f; // seconds the "!" stays above the head
+    private const float MarkerY = -47f; // y of the recruit arrow above the head
+    private const float MarkerBounce = 1.3f; // px the recruit arrow moves up and down
     private const float SpriteHeight = 25f;
 
     private TestSubjects hub;
@@ -54,14 +56,18 @@ public partial class Npc : Node2D
     private float blockedFor;
     private float hopTime;
     private float markTime;
+    private float clock;
+    private bool hinted;
 
     private AnimatedSprite2D sprite;
+    private Polygon2D shadow;
     private Polygon2D carry;
     private Node2D tool;
     private Polygon2D toolShaft;
     private Polygon2D toolHead;
     private Label nameLabel;
     private Label mark;
+    private Node2D marker;
 
     public void Setup(TestSubjects owner, Structure homeStructure, float startGroundY)
     {
@@ -73,6 +79,8 @@ public partial class Npc : Node2D
         sprite = GetNode<AnimatedSprite2D>("AnimatedSprite2D");
         carry = GetNode<Polygon2D>("Carry");
         nameLabel = GetNode<Label>("Name");
+        shadow = GetNode<Polygon2D>("Shadow");
+        marker = GetNode<Node2D>("Marker");
 
         // Role tool (hammer, hoe, spear), shaped in code like the carry box.
         tool = new Node2D { Name = "Tool" };
@@ -151,11 +159,19 @@ public partial class Npc : Node2D
         Hop();
     }
 
+    // Bounce the recruit arrow over this NPC (the Kababayan that E will recruit).
+    public void SetHinted(bool on)
+    {
+        hinted = on;
+        marker.Visible = on;
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         if (hub == null) return;
 
         float dt = (float)delta;
+        clock += dt;
         walking = false;
         currentSpeed = 0f;
         working = false;
@@ -220,10 +236,15 @@ public partial class Npc : Node2D
         }
         else if (blockedFor >= PatrolBlockedWait)
         {
-            // Someone stands at this patrol end: turn back instead of walking through.
+            // Someone stands at this patrol end. Turn back if the other side is free;
+            // otherwise stay where it is and try again after a pause.
             blockedFor = 0f;
-            patrolDir = -patrolDir;
-            patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
+            float otherDir = -patrolDir;
+            if (hub.NpcGapAhead(this, otherDir) > Spacing)
+            {
+                patrolDir = otherDir;
+                patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
+            }
             patrolWait = (float)GD.RandRange(PatrolPauseMin, PatrolPauseMax) * 0.6f;
         }
     }
@@ -416,12 +437,22 @@ public partial class Npc : Node2D
 
         // Old frames 2 and 4 (index 1 and 3) of both animations dip the body, so the
         // carried crop and the tool ride 1 px lower there and stay in the hand.
-        float ride = bob + (sprite.Frame % 2 == 1 ? 1f : 0f);
+        bool dip = sprite.Frame % 2 == 1;
+        float ride = bob + (dip ? 1f : 0f);
         float flip = facing < 0 ? -1f : 1f;
         carry.Position = new Vector2(0f, ride);
         carry.Scale = new Vector2(flip, 1f);
         tool.Position = new Vector2(0f, ride);
         tool.Scale = new Vector2(flip, 1f);
+
+        // Shadow stays on the ground during a hop, tightens on the short frames and
+        // shrinks a little while the NPC is in the air.
+        float lift = HopLift();
+        shadow.Scale = new Vector2((dip ? 0.85f : 1f) * (1f - 0.25f * lift / HopHeight), 1f);
+        shadow.Position = new Vector2(0f, lift);
+
+        // Recruit arrow bounce, only for the Kababayan that E will recruit.
+        marker.Position = new Vector2(0f, hinted ? MarkerY + MarkerBounce * Mathf.Sin(clock * 7f) : MarkerY);
 
         if (markTime > 0f)
         {

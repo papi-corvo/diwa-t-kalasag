@@ -13,6 +13,7 @@ public partial class TestSubjects : Node2D
     private readonly List<Npc> npcs = new();
     private readonly List<Structure> structures = new();
     private int ani;
+    private Npc hinted;
 
     public override void _Ready()
     {
@@ -50,6 +51,20 @@ public partial class TestSubjects : Node2D
         {
             Recruit(near);
             near = FindRecruitTarget();
+        }
+
+        // Bounce the recruit arrow over the Kababayan that E will recruit.
+        if (hinted != near)
+        {
+            if (hinted != null)
+            {
+                hinted.SetHinted(false);
+            }
+            hinted = near;
+            if (hinted != null)
+            {
+                hinted.SetHinted(true);
+            }
         }
 
         UpdateHud(near);

@@ -109,7 +109,7 @@ made the 4x pixel art shimmer.
 |---|---|
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
-| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing. |
+| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing, and turns the recruit arrow on over the nearest Kababayan in range. |
 | `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes, tools, shadow, mark and name label are set in code. Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, label, collision. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
@@ -119,7 +119,7 @@ made the 4x pixel art shimmer.
 NPCs use their pixel art. Structures still use plain Godot shapes with a name
 label until their art is ready. The prefabs are:
 
-- `Scene/TestSubjects/NpcTest.tscn` — `Node2D` + `AnimatedSprite2D` + `Carry` (Polygon2D) + `Name` (Label).
+- `Scene/TestSubjects/NpcTest.tscn` — `Node2D` + `Shadow` (Polygon2D, drawn first, behind the sprite) + `AnimatedSprite2D` + `Carry` (Polygon2D) + `Name` (Label) + `Marker` (Node2D with `Outline` and `Fill` Polygon2D, the recruit arrow). `Tool` and `Mark` ("!") are added in code.
 - `Scene/TestSubjects/StructureTest.tscn` — `StaticBody2D` + `Body` + `CollisionShape2D` + `Name` + `ProgressBg` + `ProgressFill`.
 
 ### NPC animations
@@ -206,11 +206,21 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
   is recruited or takes a new job (`StartJob`), when it is left with no job
   (`BecomeIdle`), and when a Magsasaka drops a crop at Siga. A yellow "!"
   pops 3 px up over the head for 0.6 s (`MarkTime`) on `StartJob`.
+- Ground shadow: a dark 12x4 px oval under the feet (alpha 0.32, `Shadow` in
+  `NpcTest.tscn`). It is 85% as wide on the short frames (old sheet frames 2
+  and 4), and during a hop it stays on the ground (moves down in local space
+  by the hop height) and shrinks to 75% as the NPC reaches the top.
+- Recruit arrow: a yellow down arrow with a dark outline (`Marker`) bounces
+  1.3 px around y -47 above the Kababayan that E will recruit
+  (`Npc.SetHinted`, set from `TestSubjects`). It hides as soon as the NPC is
+  recruited or the player leaves the 42 px range. Popup text lines were left
+  out on purpose.
 - Personal space: an NPC step is clamped so it stays 11 px behind the nearest
   NPC ahead (`Spacing`, `TestSubjects.NpcGapAhead`), so a moving NPC ahead is
   followed smoothly at that gap. If the NPC ahead stands still, a Kababayan
   waits 0.5 s (`PatrolBlockedWait`), then turns back and picks a spot on the
-  other side of home. Workers (Manggagawa, Magsasaka, Tanod) wait 1 s
+  other side of home (if that side is also blocked it stays and tries again
+  after a pause). Workers (Manggagawa, Magsasaka, Tanod) wait 1 s
   (`BlockedWait`), then walk past, because the other NPC may be working or
   looking at the player. Idle Kababayan never overlap.
 

@@ -34,8 +34,9 @@ Setting rules:
 | A | Walk left (`Left`) |
 | D | Walk right (`Right`) |
 | Shift | Sprint (`Sprint`), 85 px/s instead of 50 px/s |
-| E | Interact / recruit (`Interact`) |
-| Q or Esc | Quit the game (`QuickExit`) |
+| E | Interact: recruit a Kababayan, or open/close the store table panel near the table (`Interact`) |
+| Esc | Close the open store table panel (`ui_cancel`); otherwise quit with QuickExit |
+| Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while the table panel is open |
 
 The player moves in `_PhysicsProcess`. There is no jump yet.
 
@@ -87,7 +88,9 @@ World (Node2D, Script/World.cs)
 └─ HUD (CanvasLayer)
    ├─ FPS  (Label, top-left, "FPS: 60")
    ├─ Info (Label, under FPS, "Ani: N")
-   └─ Hint (Label, bottom-left, "E: recruit Kababayan")
+   ├─ Hint (Label, bottom-left, "E: recruit Kababayan")
+   ├─ Labels (Control, Script/WorldLabels.cs: place names, NPC role names, "!")
+   └─ Purse (Control, Script/Purse.cs: store table prompt, panel, purse — drawn over Labels)
 ```
 
 ### Player — `Scene/test_player.tscn`
@@ -107,12 +110,33 @@ made the 4x pixel art shimmer.
 
 | File | What it does |
 |---|---|
-| `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. |
+| `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. `Frozen = true` while the HUD table panel is open: no walking, and Esc does not quit. |
+| `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
 | `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing, and turns the recruit arrow on over the nearest Kababayan in range. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes, tools, shadow, mark and name label are set in code. Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
-| `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, label, collision. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes, tools and shadow are set in code. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
+| `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
+| `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
+| `Script/Purse.cs` | Store table, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. Near the table it draws "E: Pay at the table" in crisp screen text, centered over the world box with a small gold pointer touching the box. E opens the table panel on the right side of the screen (top-down isometric wooden table with the open box on it) and the leather purse on the left edge (9 coins: 1,1,1,5,5,5,10,10,25, total 63); the player is frozen while it is open (`PLayerMovement.Frozen`). Drag a coin from the purse into the box; the mouse speed at release becomes the throw. Drag a box coin back to the purse. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table and purse, E or Esc closes the panel. |
+
+### Box coin physics (`StoreTable`)
+
+Coins in the box are simulated in floor space (box floor 150x104 floor px, coin radius 13)
+and drawn isometrically by `Purse.DrawBoxCoin`. The throw strength comes from the mouse
+speed while dragging (smoothed, `ThrowScale` 0.55, capped at `MaxThrow` 680 floor px/s):
+
+- Slide: velocity drops by `SlideDecel` 560 floor px/s²; a fast throw slides across the box.
+- Walls: hitting a box wall mirrors that velocity part and keeps `WallRest` 0.55 of it.
+- Coin hits: overlapping coins are pushed apart and share speed along the hit line (`CoinRest` 0.45).
+- Hop: `Z` and `VelZ` under gravity 900 screen px/s²; each landing keeps `HopRest` 0.45.
+- Flip: `Flip` angle turns at `FlipSpeed` (from the throw strength); drawn as a squash by
+  `|cos(Flip)|`, so the coin goes edge-on and back. It eases flat when the coin calms down.
+- Rest: below `RestSpeed` 10 floor px/s with no hop, the coin lies flat and stops (`Resting`).
+
+| Screen point | Panel point |
+|---|---|
+| Table floor (fx, fy) | `TableOrigin + (fx - fy*0.42, fx*0.16 + fy*0.62)` |
 
 ## Test subjects (NPC sprites and placeholder structure shapes)
 

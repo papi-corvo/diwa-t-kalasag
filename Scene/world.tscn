@@ -1387,7 +1387,7 @@ position = Vector2(226, 64)
 [node name="Kababayan4" parent="YSort/TestSubjects" unique_id=700333101 instance=ExtResource("7_npc")]
 position = Vector2(244, 64)
 
-[node name="StoreTable" type="Node2D" parent="YSort/TestSubjects"]
+[node name="StoreTable" type="Node2D" parent="YSort/TestSubjects" unique_id=1843635479]
 position = Vector2(100, 64)
 script = ExtResource("10_store")
 Price = 12
@@ -1421,7 +1421,7 @@ offset_bottom = -16.0
 grow_vertical = 0
 theme_override_font_sizes/font_size = 14
 
-[node name="Labels" type="Control" parent="HUD"]
+[node name="Labels" type="Control" parent="HUD" unique_id=606617515]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -1432,7 +1432,7 @@ mouse_filter = 2
 script = ExtResource("12_labels")
 SubjectsPath = NodePath("../../YSort/TestSubjects")
 
-[node name="Purse" type="Control" parent="HUD"]
+[node name="Purse" type="Control" parent="HUD" unique_id=127346397]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

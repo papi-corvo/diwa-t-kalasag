@@ -9,14 +9,22 @@ using System.Collections.Generic;
 // - Drag a coin from the purse into the box. The mouse speed at release becomes the throw:
 //   a fast throw slides, bounces off the box walls, hops and flips; a slow drop just settles.
 // - Drag a box coin back to the purse to take it back.  E or Esc closes the panel.  R resets.
+// - Recruit mode (hand panel): near a Kababayan, E opens the same purse and a panel with an
+//   open hand instead of the table. Drag coins onto the hand (HandCoins does the palm physics).
+//   Exact price pays the newcomer: the coins leave with them and TestSubjects.Recruit runs.
 public partial class Purse : Control
 {
     [Export] public NodePath TablePath { get; set; } = new NodePath("../../YSort/TestSubjects/StoreTable");
     [Export] public NodePath PlayerPath { get; set; } = new NodePath("../../YSort/TestPlayer");
+    [Export] public NodePath SubjectsPath { get; set; } = new NodePath("../../YSort/TestSubjects");
 
     private const float PurseRadius = 15f; // purse coin radius, screen px
     private const float DragRadius = 16f; // held coin radius, screen px
     private const float ThrowScale = 0.55f; // mouse speed -> throw speed (floor px per screen px)
+    private const float HandPanelW = 372f; // recruit hand panel, same size as the table panel
+    private const float HandPanelH = 400f;
+    private const float PalmY = 190f; // palm center below the hand panel top, screen px
+    private const float RecruitPaidDelay = 0.5f; // seconds the paid hand shows before the panel closes
     private const int Cols = 3;
     private const int GridX = 38; // first coin, from the purse rect left edge
     private const int GridY = 62; // first coin, from the purse rect top edge
@@ -28,27 +36,37 @@ public partial class Purse : Control
         public int Slot; // 0..8 in the 3x3 pouch grid
     }
 
+    private enum PanelMode { None, Table, Recruit }
+
     private sealed class Held
     {
         public int Value;
-        public bool FromBox; // true: taken from the table box, false: taken from the purse
-        public PurseCoin Coin; // purse coin while held (null when FromBox)
-        public Vector2 BoxFloor; // where it rested in the box when FromBox
+        public bool FromBox; // true: taken from the table box
+        public bool FromHand; // true: taken from the newcomer's hand
+        public PurseCoin Coin; // purse coin while held (null when FromBox or FromHand)
+        public Vector2 RestFloor; // where it rested (box floor or palm); put back here if dropped outside
         public Vector2 Pos; // screen px, follows the mouse
         public Vector2 Vel; // mouse speed, screen px/s (becomes the throw)
     }
 
     private StoreTable table;
     private PLayerMovement player;
+    private TestSubjects hub;
     private readonly List<PurseCoin> purseCoins = new();
+    private readonly HandCoins hand = new();
     private Held held;
     private Vector2 lastHeldPos;
     private float w;
     private float h;
     private Rect2 purseRect;
     private Vector2 lastSize;
+    private PanelMode mode = PanelMode.None;
+    private Npc recruitTarget;
+    private bool recruitPaid;
+    private float paidTimer;
 
     public bool IsOpen { get; private set; }
+    public bool IsRecruitOpen => IsOpen && mode == PanelMode.Recruit;
     public Rect2 PurseRect => purseRect;
     public int CoinsInPurse => purseCoins.Count;
 
@@ -57,6 +75,7 @@ public partial class Purse : Control
         table = GetNodeOrNull<StoreTable>(TablePath);
         if (table == null) GD.PushWarning("Purse: StoreTable not found at " + TablePath);
         player = GetNodeOrNull<PLayerMovement>(PlayerPath);
+        hub = GetNodeOrNull<TestSubjects>(SubjectsPath);
 
         Vector2 view = Size.X > 0f ? Size : GetViewportRect().Size;
         ApplySize(view);
@@ -83,6 +102,8 @@ public partial class Purse : Control
         {
             purseCoins.Add(new PurseCoin { Value = values[i], Slot = i });
         }
+        hand.Clear();
+        recruitPaid = false;
         table?.ResetTable();
         QueueRedraw();
     }
@@ -91,20 +112,61 @@ public partial class Purse : Control
     public void Open()
     {
         if (table == null || IsOpen) return;
+        mode = PanelMode.Table;
+        IsOpen = true;
+        if (player != null) player.Frozen = true;
+        QueueRedraw();
+    }
+
+    // Open the hand panel for a Kababayan: pay coins into their open palm to recruit them.
+    public void OpenRecruit(Npc npc)
+    {
+        if (hub == null || npc == null || IsOpen) return;
+        hand.Clear();
+        recruitTarget = npc;
+        recruitPaid = false;
+        paidTimer = 0f;
+        mode = PanelMode.Recruit;
         IsOpen = true;
         if (player != null) player.Frozen = true;
         QueueRedraw();
     }
 
     // Close the panel. A coin still held goes back where it came from.
+    // Recruit mode: coins on the hand go back to the purse, unless the price was paid
+    // (then the coins leave with the newcomer).
     public void Close()
     {
         if (!IsOpen) return;
         ReturnHeld();
+        if (mode == PanelMode.Recruit)
+        {
+            if (recruitPaid) hand.Clear();
+            else ReturnHandToPurse();
+            recruitTarget = null;
+        }
+        recruitPaid = false;
+        mode = PanelMode.None;
         IsOpen = false;
         if (player != null) player.Frozen = false;
         QueueRedraw();
     }
+
+    // Put every coin lying on the hand back into the purse.
+    private void ReturnHandToPurse()
+    {
+        foreach (HandCoins.HandCoin c in hand.Coins)
+        {
+            purseCoins.Add(new PurseCoin { Value = c.Value, Slot = NextFreeSlot() });
+        }
+        hand.Clear();
+    }
+
+    // Hand panel rectangle on the right side of the screen, same place and size as the table panel.
+    private Rect2 HandPanel => new Rect2(w - 16f - HandPanelW, h * 0.5f - HandPanelH * 0.5f, HandPanelW, HandPanelH);
+
+    // Center of the open palm on screen.
+    private Vector2 HandPalmCenter => new Vector2(HandPanel.Position.X + HandPanelW * 0.5f, HandPanel.Position.Y + PalmY);
 
     private Vector2 PurseSlotPos(int slot)
     {
@@ -131,7 +193,13 @@ public partial class Purse : Control
     {
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.R && IsOpen)
         {
-            ResetGame();
+            if (mode == PanelMode.Table) ResetGame();
+            else if (!recruitPaid)
+            {
+                held = null;
+                ReturnHandToPurse();
+                QueueRedraw();
+            }
         }
     }
 
@@ -152,18 +220,63 @@ public partial class Purse : Control
         }
 
         bool interact = Input.IsActionJustPressed("Interact");
+        bool cancel = Input.IsActionJustPressed("ui_cancel");
         if (IsOpen)
         {
-            if (interact || Input.IsActionJustPressed("ui_cancel")) Close();
-            if (table.BoxMoving) QueueRedraw(); // box coins are sliding, hopping or flipping
+            if (mode == PanelMode.Table)
+            {
+                if (interact || cancel) Close();
+                if (table.BoxMoving) QueueRedraw(); // box coins are sliding, hopping or flipping
+            }
+            else
+            {
+                if (hand.Step(dt)) QueueRedraw(); // palm coins are sliding, hopping or flipping
+                if (recruitPaid)
+                {
+                    // The price is paid: show it for a moment, then hire the newcomer.
+                    paidTimer -= dt;
+                    if (paidTimer <= 0f) FinishRecruit();
+                }
+                else if (interact || cancel)
+                {
+                    Close();
+                }
+            }
+            return;
         }
-        else if (interact && table.PlayerNear)
+
+        if (interact && table.PlayerNear)
         {
             Open();
+        }
+        else if (interact && hub != null)
+        {
+            Npc target = hub.RecruitTarget;
+            if (target != null) OpenRecruit(target);
         }
         else if (table.PlayerNear)
         {
             QueueRedraw(); // the interaction label follows the table as the camera moves
+        }
+    }
+
+    // Paid recruit: close the hand panel (paid coins are spent), then the newcomer takes a job.
+    private void FinishRecruit()
+    {
+        Npc target = recruitTarget;
+        Close();
+        if (target != null && hub != null) hub.Recruit(target);
+        QueueRedraw();
+    }
+
+    // Exact price on the hand: the newcomer is paid. No more coins can be moved after this.
+    private void CheckHandPaid()
+    {
+        if (recruitPaid || hub == null) return;
+        if (hand.Total == TestSubjects.RecruitPrice)
+        {
+            recruitPaid = true;
+            paidTimer = RecruitPaidDelay;
         }
     }
 
@@ -173,7 +286,8 @@ public partial class Purse : Control
         if (held == null) return;
         Held c = held;
         held = null;
-        if (c.FromBox) table?.AddCoin(c.Value, c.BoxFloor, Vector2.Zero);
+        if (c.FromBox) table?.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
+        else if (c.FromHand) hand.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
         else if (c.Coin != null) purseCoins.Add(c.Coin);
     }
 
@@ -196,18 +310,36 @@ public partial class Purse : Control
 
     private void Pick(Vector2 pos)
     {
-        if (table == null || table.IsPaid) return; // closed after paying
+        if (mode == PanelMode.Recruit && recruitPaid) return; // closed after paying
+        if (table == null || (mode == PanelMode.Table && table.IsPaid)) return;
         if (held != null) ReturnHeld(); // a release was missed: never strand the held coin
 
-        // 1. A coin in the table box?
-        StoreTable.BoxCoin taken = table.TakeCoinAtScreen(pos);
-        if (taken != null)
+        // 1a. A coin on the newcomer's hand (recruit mode)?
+        if (mode == PanelMode.Recruit)
         {
-            StartHeld(taken.Value, pos);
-            held.FromBox = true;
-            held.BoxFloor = taken.Floor;
-            QueueRedraw();
-            return;
+            HandCoins.HandCoin onHand = hand.TakeAt(pos, HandPalmCenter);
+            if (onHand != null)
+            {
+                StartHeld(onHand.Value, pos);
+                held.FromHand = true;
+                held.RestFloor = onHand.Floor;
+                QueueRedraw();
+                return;
+            }
+        }
+
+        // 1b. A coin in the table box?
+        if (mode == PanelMode.Table)
+        {
+            StoreTable.BoxCoin taken = table.TakeCoinAtScreen(pos);
+            if (taken != null)
+            {
+                StartHeld(taken.Value, pos);
+                held.FromBox = true;
+                held.RestFloor = taken.Floor;
+                QueueRedraw();
+                return;
+            }
         }
 
         // 2. A coin in the purse (top of the pouch first: last drawn is picked first).
@@ -237,6 +369,31 @@ public partial class Purse : Control
         Held c = held;
         held = null;
 
+        if (mode == PanelMode.Recruit)
+        {
+            if (HandCoins.ScreenToPalm(pos, HandPalmCenter, out Vector2 palmFloor))
+            {
+                // Landed on the open hand: the drag speed becomes the throw.
+                Vector2 palmVel = new Vector2(c.Vel.X, c.Vel.Y / HandCoins.Squash) * ThrowScale;
+                hand.AddCoin(c.Value, palmFloor, palmVel);
+                CheckHandPaid();
+            }
+            else if (c.FromHand)
+            {
+                // A hand coin let go outside the hand: back to the purse if dropped on it,
+                // otherwise it goes back where it rested on the palm.
+                if (purseRect.HasPoint(pos)) purseCoins.Add(new PurseCoin { Value = c.Value, Slot = NextFreeSlot() });
+                else hand.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
+            }
+            else
+            {
+                // A purse coin let go outside the hand stays in the purse.
+                if (c.Coin != null) purseCoins.Add(c.Coin);
+            }
+            QueueRedraw();
+            return;
+        }
+
         if (table != null && table.ScreenToBoxFloor(pos, out Vector2 floor))
         {
             // Landed in the box on the table: the drag speed becomes the throw.
@@ -252,7 +409,7 @@ public partial class Purse : Control
         else
         {
             // A box coin let go outside the box and outside the purse goes back where it rested.
-            table.AddCoin(c.Value, c.BoxFloor, Vector2.Zero);
+            table.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
         }
         QueueRedraw();
     }
@@ -482,8 +639,134 @@ public partial class Purse : Control
 
     private void DrawMessages()
     {
-        if (table.IsPaid) DrawTextCentered("Paid!  Press R to play again.", w * 0.5f, h - 18f, 22, new Color(0.70f, 0.95f, 0.55f));
-        else if (table.InBoxTotal > table.Price) DrawTextCentered("Too much. Drag a coin back to the purse.", w * 0.5f, h - 18f, 22, new Color(1f, 0.62f, 0.45f));
+        if (mode == PanelMode.Table)
+        {
+            if (table.IsPaid) DrawTextCentered("Paid!  Press R to play again.", w * 0.5f, h - 18f, 22, new Color(0.70f, 0.95f, 0.55f));
+            else if (table.InBoxTotal > table.Price) DrawTextCentered("Too much. Drag a coin back to the purse.", w * 0.5f, h - 18f, 22, new Color(1f, 0.62f, 0.45f));
+            return;
+        }
+
+        int price = hub != null ? TestSubjects.RecruitPrice : 0;
+        if (recruitPaid) DrawTextCentered("Paid!  The newcomer joins your town.", w * 0.5f, h - 18f, 22, new Color(0.70f, 0.95f, 0.55f));
+        else if (hand.Total > price) DrawTextCentered("Too much. Drag a coin back to the purse.", w * 0.5f, h - 18f, 22, new Color(1f, 0.62f, 0.45f));
+    }
+
+    // Flat ellipse on screen (scale the canvas to a circle).
+    private void DrawEllipse(Vector2 center, float rx, float ry, Color color)
+    {
+        DrawSetTransform(center, 0f, new Vector2(1f, ry / rx));
+        DrawCircle(Vector2.Zero, rx, color);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    // Rounded bar between two points (a finger, a thumb, a sleeve): line plus round ends.
+    private void DrawCapsule(Vector2 a, Vector2 b, float width, Color color)
+    {
+        DrawLine(a, b, color, width);
+        DrawCircle(a, width * 0.5f, color);
+        DrawCircle(b, width * 0.5f, color);
+    }
+
+    // Open hand held out for coins, palm up: grey sleeve (like the Kababayan shirt), wrist,
+    // four fingers and a thumb behind the palm, then the palm ellipse on top.
+    private void DrawHand(Vector2 pc)
+    {
+        Color skin = new Color(0.87f, 0.67f, 0.52f);
+        Color crease = new Color(0.75f, 0.54f, 0.40f);
+        Color line = new Color(0.30f, 0.19f, 0.12f);
+        Color sleeve = new Color(0.50f, 0.52f, 0.55f);
+        Color cuff = new Color(0.38f, 0.40f, 0.43f);
+
+        // Sleeve going down to the panel edge, then the wrist.
+        DrawRect(new Rect2(pc.X - 36f, pc.Y + 82f, 72f, 26f), line);
+        DrawRect(new Rect2(pc.X - 34f, pc.Y + 84f, 68f, 22f), sleeve);
+        DrawRect(new Rect2(pc.X - 32f, pc.Y + 87f, 64f, 5f), cuff);
+        DrawRect(new Rect2(pc.X - 26f, pc.Y + 44f, 52f, 46f), line);
+        DrawRect(new Rect2(pc.X - 24f, pc.Y + 46f, 48f, 44f), skin);
+
+        // Fingers behind the palm: index, middle, ring, pinky.
+        float[] fx = { -62f, -22f, 18f, 55f };
+        float[] fy = { -88f, -102f, -96f, -78f };
+        for (int i = 0; i < 4; i++)
+        {
+            Vector2 top = new Vector2(pc.X + fx[i], pc.Y + fy[i]);
+            Vector2 bottom = new Vector2(pc.X + fx[i], pc.Y - 12f);
+            DrawCapsule(top, bottom, 38f, line);
+            DrawCapsule(top, bottom, 33f, skin);
+        }
+
+        // Thumb on the left side.
+        Vector2 thumbA = new Vector2(pc.X - 70f, pc.Y + 10f);
+        Vector2 thumbB = new Vector2(pc.X - 108f, pc.Y - 10f);
+        DrawCapsule(thumbA, thumbB, 36f, line);
+        DrawCapsule(thumbA, thumbB, 31f, skin);
+
+        // Palm: flat ellipse, wider than tall, with a dark rim.
+        DrawEllipse(pc, HandCoins.PalmA + 2.5f, HandCoins.PalmB * HandCoins.Squash + 2.5f, line);
+        DrawEllipse(pc, HandCoins.PalmA, HandCoins.PalmB * HandCoins.Squash, skin);
+
+        // Two palm creases.
+        DrawLine(new Vector2(pc.X - 44f, pc.Y - 18f), new Vector2(pc.X + 20f, pc.Y - 6f), crease, 2f);
+        DrawLine(new Vector2(pc.X - 10f, pc.Y + 14f), new Vector2(pc.X + 46f, pc.Y + 4f), crease, 2f);
+    }
+
+    // A coin lying on the palm: shadow, coin (squashed while it flips), value number.
+    // Z lifts it above the palm during a hop; |cos(Flip)| is 1 flat and 0 edge-on.
+    private void DrawHandCoin(HandCoins.HandCoin c)
+    {
+        Vector2 ground = HandCoins.CoinScreen(HandPalmCenter, c.Floor);
+        Vector2 p = ground - new Vector2(0f, c.Z);
+        float k = Mathf.Abs(Mathf.Cos(c.Flip));
+        float lift = Mathf.Min(c.Z / 50f, 0.6f);
+        float r = HandCoins.CoinR;
+
+        // Shadow on the palm: smaller and fainter while the coin is in the air.
+        DrawEllipse(ground, r * (1f - 0.3f * lift), r * HandCoins.Squash * (1f - 0.3f * lift),
+            new Color(0.20f, 0.12f, 0.06f, 0.35f * (1f - lift)));
+
+        Color face = CoinColor(c.Value, out Color rim);
+        float minor = HandCoins.Squash * Mathf.Max(k, 0.10f);
+        DrawEllipse(p, r, r * minor, rim);
+        DrawEllipse(p, r - 2.5f, (r - 2.5f) * minor, face);
+
+        if (k > 0.35f)
+        {
+            string text = c.Value.ToString();
+            int font = c.Value >= 10 ? 12 : 14;
+            Font f = ThemeDB.FallbackFont;
+            Vector2 size = f.GetStringSize(text, HorizontalAlignment.Left, -1, font);
+            DrawString(f, new Vector2(p.X - size.X * 0.5f, p.Y + font * 0.36f), text,
+                HorizontalAlignment.Left, -1, font, new Color(0.16f, 0.11f, 0.06f));
+        }
+    }
+
+    // Recruit hand panel on the right side of the screen: title, price, hand, status, hints.
+    private void DrawHandPanel()
+    {
+        Rect2 panel = HandPanel;
+        float cx = panel.Position.X + panel.Size.X * 0.5f;
+        float y0 = panel.Position.Y;
+
+        // Wooden panel frame, same as the table panel.
+        DrawRect(panel.Grow(3f), new Color(0.18f, 0.11f, 0.06f));
+        DrawRect(panel, new Color(0.42f, 0.28f, 0.15f));
+        DrawRect(panel.Grow(-4f), new Color(0.27f, 0.18f, 0.10f));
+
+        DrawTextCentered("Recruit Kababayan", cx, y0 + 36f, 24, new Color(1f, 0.90f, 0.62f));
+        int price = hub != null ? TestSubjects.RecruitPrice : 0;
+        DrawTextCentered("Price: " + price, cx, y0 + 62f, 17, new Color(1f, 0.88f, 0.45f));
+
+        Vector2 pc = HandPalmCenter;
+        DrawHand(pc);
+        foreach (HandCoins.HandCoin c in hand.Coins) DrawHandCoin(c);
+
+        Color ink = new Color(0.95f, 0.92f, 0.84f);
+        if (recruitPaid) DrawTextCentered("Paid!", cx, y0 + 330f, 24, new Color(0.70f, 0.95f, 0.55f));
+        else DrawTextCentered("In hand: " + hand.Total + " / " + price, cx, y0 + 330f, 22, ink);
+
+        Color hint = new Color(0.84f, 0.80f, 0.70f);
+        DrawTextCentered("Drag a coin onto the hand. Throw hard to bounce it.", cx, y0 + 354f, 12, hint);
+        DrawTextCentered("R: reset      E / Esc: close", cx, y0 + 374f, 12, hint);
     }
 
     public override void _Draw()
@@ -492,7 +775,8 @@ public partial class Purse : Control
 
         if (IsOpen)
         {
-            DrawPanel();
+            if (mode == PanelMode.Table) DrawPanel();
+            else DrawHandPanel();
             DrawPurse();
             DrawMessages();
         }

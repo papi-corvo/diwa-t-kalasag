@@ -3,12 +3,18 @@ using System.Collections.Generic;
 
 public partial class TestSubjects : Node2D
 {
+    public const int RecruitPrice = 10; // coins a newcomer takes, paid in the hand panel (Purse)
+
     private const float RecruitRange = 42f;
 
     [Export] public Label InfoLabel { get; set; }
     [Export] public Label HintLabel { get; set; }
 
+    // The Kababayan that E will recruit now (nearest one in range), or null.
+    public Npc RecruitTarget => FindRecruitTarget();
+
     private CharacterBody2D player;
+    private Purse purse;
     private Structure siga;
     private readonly List<Npc> npcs = new();
     private readonly List<Structure> structures = new();
@@ -18,6 +24,7 @@ public partial class TestSubjects : Node2D
     public override void _Ready()
     {
         player = GetNode<CharacterBody2D>("../TestPlayer");
+        purse = GetNodeOrNull<Purse>("../../HUD/Purse");
 
         foreach (Node child in GetChildren())
         {
@@ -47,11 +54,8 @@ public partial class TestSubjects : Node2D
     {
         Npc near = FindRecruitTarget();
 
-        if (near != null && Input.IsActionJustPressed("Interact"))
-        {
-            Recruit(near);
-            near = FindRecruitTarget();
-        }
+        // Recruiting is not instant any more: E opens the hand coin panel (Purse.OpenRecruit),
+        // and Purse calls Recruit(npc) when the price is paid.
 
         // Bounce the recruit arrow over the Kababayan that E will recruit.
         if (hinted != near)
@@ -106,8 +110,10 @@ public partial class TestSubjects : Node2D
         return gap;
     }
 
-    private void Recruit(Npc npc)
+    // Paid recruit: the newcomer takes the next open job (or stays a Kababayan).
+    public void Recruit(Npc npc)
     {
+        if (npc == null || npc.Role != NpcRole.Kababayan) return;
         if (!TryGiveJob(npc))
         {
             npc.BecomeIdle();
@@ -191,7 +197,8 @@ public partial class TestSubjects : Node2D
         }
         if (HintLabel != null)
         {
-            HintLabel.Text = near != null ? "E: recruit Kababayan" : "";
+            bool panelOpen = purse != null && purse.IsOpen;
+            HintLabel.Text = !panelOpen && near != null ? $"E: Pay {RecruitPrice} to recruit Kababayan" : "";
         }
     }
 }

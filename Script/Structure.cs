@@ -10,6 +10,10 @@ public partial class Structure : StaticBody2D
 
     public StructureState State { get; private set; } = StructureState.Built;
 
+    // Text and anchor for the HUD label (Script/WorldLabels.cs). Anchor is in world px, above the body.
+    public string LabelText => State == StructureState.Built ? displayName : displayName + " (blueprint)";
+    public Vector2 LabelAnchor => new Vector2(0f, -height - 20f);
+
     private const float BarWidth = 42f;
     private const float BarHeight = 2f;
 
@@ -29,6 +33,7 @@ public partial class Structure : StaticBody2D
         body = GetNode<Polygon2D>("Body");
         collision = GetNode<CollisionShape2D>("CollisionShape2D");
         nameLabel = GetNode<Label>("Name");
+        nameLabel.Visible = false; // the HUD draws the name in sharp screen pixels (WorldLabels)
         progressBg = GetNode<ColorRect>("ProgressBg");
         progressFill = GetNode<ColorRect>("ProgressFill");
 
@@ -63,9 +68,6 @@ public partial class Structure : StaticBody2D
 
         collision.Shape = new RectangleShape2D { Size = new Vector2(width, height) };
         collision.Position = new Vector2(0f, -height / 2f);
-
-        nameLabel.Position = new Vector2(-70f, -height - 32f);
-        nameLabel.Size = new Vector2(140f, 14f);
 
         progressBg.Position = new Vector2(-22f, -height - 13f);
         progressBg.Size = new Vector2(44f, 4f);
@@ -117,7 +119,6 @@ public partial class Structure : StaticBody2D
         bool built = State == StructureState.Built;
 
         body.Color = built ? builtColor : new Color(0.42f, 0.62f, 0.78f, 0.55f);
-        nameLabel.Text = built ? displayName : displayName + " (blueprint)";
 
         bool showBar = !built && State == StructureState.Building;
         progressBg.Visible = showBar;

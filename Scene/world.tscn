@@ -15,6 +15,7 @@
 [ext_resource type="Script" uid="uid://dgsgdfyrol2oe" path="res://Script/Ilog.cs" id="9_ilog"]
 [ext_resource type="Script" path="res://Script/StoreTable.cs" id="10_store"]
 [ext_resource type="Script" path="res://Script/Purse.cs" id="11_purse"]
+[ext_resource type="Script" path="res://Script/WorldLabels.cs" id="12_labels"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1419,6 +1420,17 @@ offset_right = 416.0
 offset_bottom = -16.0
 grow_vertical = 0
 theme_override_font_sizes/font_size = 14
+
+[node name="Labels" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("12_labels")
+SubjectsPath = NodePath("../../YSort/TestSubjects")
 
 [node name="Purse" type="Control" parent="HUD"]
 layout_mode = 3

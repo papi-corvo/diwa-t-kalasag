@@ -8,6 +8,12 @@ public partial class Npc : Node2D
 
     public Structure Target => target;
 
+    // Text and anchors for the HUD label (Script/WorldLabels.cs). World px, relative to the feet.
+    public string RoleName => Role.ToString();
+    public Vector2 LabelAnchor => new Vector2(0f, -28f);
+    public bool MarkVisible => showMark;
+    public Vector2 MarkAnchor { get; private set; }
+
     private const float WalkSpeed = 20f; // px/s for job walks
     private const float PatrolSpeed = 14f; // px/s for Kababayan pacing
     private const float NaturalSpeed = 9f; // px/s the 4-frame walk covers at SpeedScale 1 (about 8 px stride per 0.889 s cycle)
@@ -58,6 +64,7 @@ public partial class Npc : Node2D
     private float markTime;
     private float clock;
     private bool hinted;
+    private bool showMark;
 
     private AnimatedSprite2D sprite;
     private Polygon2D shadow;
@@ -65,8 +72,6 @@ public partial class Npc : Node2D
     private Node2D tool;
     private Polygon2D toolShaft;
     private Polygon2D toolHead;
-    private Label nameLabel;
-    private Label mark;
     private Node2D marker;
 
     public void Setup(TestSubjects owner, Structure homeStructure, float startGroundY)
@@ -78,7 +83,7 @@ public partial class Npc : Node2D
 
         sprite = GetNode<AnimatedSprite2D>("AnimatedSprite2D");
         carry = GetNode<Polygon2D>("Carry");
-        nameLabel = GetNode<Label>("Name");
+        GetNode<Label>("Name").Visible = false; // the HUD draws the role name in sharp screen pixels (WorldLabels)
         shadow = GetNode<Polygon2D>("Shadow");
         marker = GetNode<Node2D>("Marker");
 
@@ -90,21 +95,8 @@ public partial class Npc : Node2D
         tool.AddChild(toolHead);
         AddChild(tool);
 
-        // "!" over the head when the NPC is recruited or takes a new job.
-        mark = new Label
-        {
-            Name = "Mark",
-            Text = "!",
-            Position = new Vector2(-10f, -57f),
-            Size = new Vector2(20f, 12f),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Visible = false
-        };
-        mark.AddThemeFontSizeOverride("font_size", 10);
-        mark.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.3f));
-        mark.AddThemeColorOverride("font_outline_color", new Color(0.16f, 0.11f, 0.07f));
-        mark.AddThemeConstantOverride("outline_size", 2);
-        AddChild(mark);
+        // The "!" over the head when the NPC is recruited or takes a new job is drawn
+        // by WorldLabels (ShowMark, MarkAnchor).
 
         // Crop box held in the right hand of the sprite.
         carry.Polygon = new[]
@@ -457,20 +449,17 @@ public partial class Npc : Node2D
         if (markTime > 0f)
         {
             float p = 1f - markTime / MarkTime;
-            mark.Visible = true;
-            mark.Position = new Vector2(-10f, -57f - 3f * p);
+            showMark = true;
+            MarkAnchor = new Vector2(0f, -47f - 3f * p);
         }
         else
         {
-            mark.Visible = false;
+            showMark = false;
         }
     }
 
     private void ApplyRoleVisual()
     {
-        nameLabel.Text = Role.ToString();
-        nameLabel.Position = new Vector2(-60f, -SpriteHeight - 15f);
-        nameLabel.Size = new Vector2(120f, 14f);
         SetTool(Role);
         UpdateToolVisibility();
     }

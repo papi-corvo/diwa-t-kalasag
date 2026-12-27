@@ -34,7 +34,7 @@ Setting rules:
 | A | Walk left (`Left`) |
 | D | Walk right (`Right`) |
 | Shift | Sprint (`Sprint`), 85 px/s instead of 50 px/s |
-| E | Interact: recruit a Kababayan, or open/close the store table panel near the table (`Interact`) |
+| E | Interact: open the hand coin panel for a nearby Kababayan, or open/close the store table panel near the table (`Interact`) |
 | Esc | Close the open store table panel (`ui_cancel`); otherwise quit with QuickExit |
 | Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while the table panel is open |
 
@@ -84,7 +84,8 @@ World (Node2D, Script/World.cs)
 │     ├─ BahayKubo (StructureTest, Kind 2, blueprint)
 │     ├─ Bukid     (StructureTest, Kind 3, blueprint)
 │     ├─ Bakod     (StructureTest, Kind 4, blueprint)
-│     └─ Kababayan1..4 (NpcTest, Kababayan)
+│     ├─ Kababayan1..4 (NpcTest, Kababayan)
+│     └─ Guardia1 (NpcTest, Guardia, patrols both sides: x 64..564)
 └─ HUD (CanvasLayer)
    ├─ FPS  (Label, top-left, "FPS: 60")
    ├─ Info (Label, under FPS, "Ani: N")
@@ -113,12 +114,13 @@ made the 4x pixel art shimmer.
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. `Frozen = true` while the HUD table panel is open: no walking, and Esc does not quit. |
 | `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
-| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px, recruits on `Interact`, gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint`. Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing, and turns the recruit arrow on over the nearest Kababayan in range. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Shapes, tools and shadow are set in code. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
+| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px (`RecruitTarget`, the arrow follows it), gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint` ("E: Pay 10 to recruit Kababayan", hidden while the purse panel is open). Recruiting goes through the hand coin panel: `Purse.OpenRecruit` opens it, and `Recruit(npc)` runs after the price is paid (`RecruitPrice` 10). Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod, Guardia). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Guardia patrols the whole village: from 64 (left of Siga) to 564 (right of Bakod) at 16 px/s and pauses 0.5–1.1 s at each end. Shapes, tools (and the Guardia rifle) and shadow are set in code. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
 | `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
-| `Script/Purse.cs` | Store table, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. Near the table it draws "E: Pay at the table" in crisp screen text, centered over the world box with a small gold pointer touching the box. E opens the table panel on the right side of the screen (top-down isometric wooden table with the open box on it) and the leather purse on the left edge (9 coins: 1,1,1,5,5,5,10,10,25, total 63); the player is frozen while it is open (`PLayerMovement.Frozen`). Drag a coin from the purse into the box; the mouse speed at release becomes the throw. Drag a box coin back to the purse. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table and purse, E or Esc closes the panel. |
+| `Script/Purse.cs` | Store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. Near the table it draws "E: Pay at the table" in crisp screen text, centered over the world box with a small gold pointer touching the box. E opens the table panel on the right side of the screen (top-down isometric wooden table with the open box on it) and the leather purse on the left edge (9 coins: 1,1,1,5,5,5,10,10,25, total 63); the player is frozen while it is open (`PLayerMovement.Frozen`). Drag a coin from the purse into the box; the mouse speed at release becomes the throw. Drag a box coin back to the purse. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table and purse, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens the same purse and a panel on the right with an open hand (grey sleeve, fingers, thumb, palm) instead of the table; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close; `R` resets the hand. |
+| `Script/HandCoins.cs` | Coin physics for the recruit hand (palm space: x = screen x, y = screen y / 0.62). Same rules as the store box coins (slide, coin hits, hop, flip, rest), with the palm ellipse rim (`PalmA` 96, `PalmB` 46 / 0.62) instead of the box walls. Used by `Purse`. |
 
 ### Box coin physics (`StoreTable`)
 
@@ -137,6 +139,24 @@ speed while dragging (smoothed, `ThrowScale` 0.55, capped at `MaxThrow` 680 floo
 | Screen point | Panel point |
 |---|---|
 | Table floor (fx, fy) | `TableOrigin + (fx - fy*0.42, fx*0.16 + fy*0.62)` |
+
+## Recruit hand minigame (`Purse` + `HandCoins`)
+
+A Kababayan is not recruited with a single E press any more. Near one (42 px),
+the HUD hint reads "E: Pay 10 to recruit Kababayan" and the arrow points at the
+target. E opens the purse and a hand panel (`Purse.OpenRecruit`):
+
+- Panel: "Recruit Kababayan", "Price: 10", the open hand and "In hand: X / 10".
+  The palm center is at panel top + 190 px, half-width 96 px, half-height 46 px.
+- Drag a purse coin onto the palm: the drag speed becomes the toss (same
+  `ThrowScale` 0.55 limit), and the coin slides, bounces off the palm rim,
+  hops and flips until it rests. Drag a palm coin back to the purse.
+- Exact price (`HandCoins.Total == TestSubjects.RecruitPrice`) → "Paid!"; no
+  more coins can be moved. After 0.5 s the panel closes, the paid coins are gone
+  from the purse, and the Kababayan takes a job (`TestSubjects.Recruit`, same
+  job order as before).
+- Overpay shows "Too much". E or Esc closes the panel; coins on the palm go
+  back to the purse. `R` resets the hand.
 
 ## Test subjects (NPC sprites and placeholder structure shapes)
 
@@ -220,6 +240,7 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 | Manggagawa | 1 | Grey-shirt man, hammer, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, hammers 25%/s (4 s per build). Takes the next job when done. |
 | Magsasaka | 2 | Grey-shirt man, hoe, `Magsasaka` label | Walks to the Bukid (x - 36), hoes for 3 s, puts the hoe away, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
 | Tanod | 3 | Grey-shirt man, spear, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
+| Guardia | 4 | Grey-shirt man, rifle (wooden stock, steel barrel), `Guardia` label | Patrols both sides of the village: 64 (left of Siga) to 564 (right of Bakod) at 16 px/s, short pause at each end. Not recruited, no combat yet. `Guardia1` starts at x 420. |
 
 ### Alive behaviour
 
@@ -250,7 +271,7 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 
 ### Job rules
 
-On recruit (E), and again when a Manggagawa finishes a build, the villager takes
+When the recruit hand price is paid, and again when a Manggagawa finishes a build, the villager takes
 the first open job in this order:
 
 1. Blueprint (not Siga) that has no Manggagawa yet → **Manggagawa**.
@@ -277,8 +298,16 @@ the style of Kingdom's water (Noio's "sexy water"):
 
 - Reflection: reads the screen above the waterline, flips it around the surface
   line, and draws it inside the river rectangle.
-- Waves: three rolling sine layers with different speeds and directions, added
-  together. They roll in place; there is no current.
+- Flow: the river is seen from the side. The top edge is the far bank (land),
+  the bottom edge is the near bank. The water flows along world x, left bank to
+  right bank: `current_speed` (world px/s, positive = left to right) moves the
+  wave crests, the foam line, the sparkles and the flow streaks downstream.
+  The flow is faster in the middle of the channel and slower near the banks.
+- Waves: three sine layers, all travelling along +x (left to right) at slightly
+  different speeds, added together.
+- Flow streaks: noise squashed along y and moved downstream, so the surface
+  shows long thin lines of lighter water that stretch to the right
+  (`streak_strength`).
 - Perspective: wavelength and wave height grow with depth (`persp`), so rows near
   the bottom roll longer and taller.
 - Pixel look: every sample is rounded to whole world pixels, so the 4x zoom keeps
@@ -315,6 +344,8 @@ The river can be moved, scaled or reshaped without deforming the look:
 | pixel_size | 1 | One drawn block in world px |
 | wave_strength | 3 | Wave displacement in world px at the bottom |
 | wave_speed | 1 | Wave speed multiplier |
+| current_speed | 10 | Downstream speed, world px/s (positive = left to right) |
+| streak_strength | 0.7 | Strength of the long flow streaks along the current |
 | reflectivity | 0.62 | How much of the flipped scene shows vs. water colour |
 | sparkle_strength | 0.9 | Glint strength |
 | shallow_color / deep_color / foam_color | colours | Water palette |

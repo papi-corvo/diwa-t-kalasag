@@ -13,9 +13,9 @@
 [ext_resource type="PackedScene" uid="uid://rp00qmcggii7" path="res://Scene/TestSubjects/NpcTest.tscn" id="7_npc"]
 [ext_resource type="Shader" uid="uid://2ab8x3ikrk17" path="res://Shaders/ilog_water.gdshader" id="8_water"]
 [ext_resource type="Script" uid="uid://dgsgdfyrol2oe" path="res://Script/Ilog.cs" id="9_ilog"]
-[ext_resource type="Script" path="res://Script/StoreTable.cs" id="10_store"]
-[ext_resource type="Script" path="res://Script/Purse.cs" id="11_purse"]
-[ext_resource type="Script" path="res://Script/WorldLabels.cs" id="12_labels"]
+[ext_resource type="Script" uid="uid://bedoy0xmq31ml" path="res://Script/StoreTable.cs" id="10_store"]
+[ext_resource type="Script" uid="uid://b815s0uhhtmwg" path="res://Script/Purse.cs" id="11_purse"]
+[ext_resource type="Script" uid="uid://daqrptmd1ij36" path="res://Script/WorldLabels.cs" id="12_labels"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1387,10 +1387,13 @@ position = Vector2(226, 64)
 [node name="Kababayan4" parent="YSort/TestSubjects" unique_id=700333101 instance=ExtResource("7_npc")]
 position = Vector2(244, 64)
 
+[node name="Guardia1" parent="YSort/TestSubjects" unique_id=238884410 instance=ExtResource("7_npc")]
+position = Vector2(420, 64)
+Role = 4
+
 [node name="StoreTable" type="Node2D" parent="YSort/TestSubjects" unique_id=1843635479]
 position = Vector2(100, 64)
 script = ExtResource("10_store")
-Price = 12
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=58213674]
 
@@ -1430,7 +1433,6 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("12_labels")
-SubjectsPath = NodePath("../../YSort/TestSubjects")
 
 [node name="Purse" type="Control" parent="HUD" unique_id=127346397]
 layout_mode = 3
@@ -1440,4 +1442,3 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("11_purse")
-TablePath = NodePath("../../YSort/TestSubjects/StoreTable")

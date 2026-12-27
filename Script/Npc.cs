@@ -1,6 +1,6 @@
 using Godot;
 
-public enum NpcRole { Kababayan, Manggagawa, Magsasaka, Tanod }
+public enum NpcRole { Kababayan, Manggagawa, Magsasaka, Tanod, Guardia }
 
 public partial class Npc : Node2D
 {
@@ -35,6 +35,12 @@ public partial class Npc : Node2D
     private const float Spacing = 11f; // px: stop when another NPC is this close ahead (the sprite is 9 px wide)
     private const float BlockedWait = 1.0f; // seconds a worker waits behind an NPC before it walks past
     private const float PatrolBlockedWait = 0.5f; // seconds a Kababayan waits at a blocked patrol end before turning back
+    private const float GuardSpeed = 16f; // px/s while patrolling the area
+    // The Guardia patrols the whole village: from left of Siga to right of Bakod.
+    private const float GuardPostLeftX = 64f; // left end of the patrol (west of Siga)
+    private const float GuardPostRightX = 564f; // right end of the patrol (east of Bakod)
+    private const float GuardPauseMin = 0.5f; // seconds a Guardia stands at each end of the patrol
+    private const float GuardPauseMax = 1.1f;
     private const float HopTime = 0.22f; // seconds one hop lasts
     private const float HopHeight = 3f; // px
     private const float MarkTime = 0.6f; // seconds the "!" stays above the head
@@ -70,6 +76,7 @@ public partial class Npc : Node2D
     private Polygon2D shadow;
     private Polygon2D carry;
     private Node2D tool;
+    private Polygon2D toolStock;
     private Polygon2D toolShaft;
     private Polygon2D toolHead;
     private Node2D marker;
@@ -89,8 +96,10 @@ public partial class Npc : Node2D
 
         // Role tool (hammer, hoe, spear), shaped in code like the carry box.
         tool = new Node2D { Name = "Tool" };
+        toolStock = new Polygon2D { Name = "Stock" };
         toolShaft = new Polygon2D { Name = "Shaft" };
         toolHead = new Polygon2D { Name = "Head" };
+        tool.AddChild(toolStock);
         tool.AddChild(toolShaft);
         tool.AddChild(toolHead);
         AddChild(tool);
@@ -110,7 +119,9 @@ public partial class Npc : Node2D
 
         // Start each NPC on its own beat, so the group does not move in sync.
         patrolDir = GD.Randf() < 0.5f ? -1f : 1f;
-        patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
+        patrolGoalX = Role == NpcRole.Guardia
+            ? (patrolDir < 0f ? GuardPostLeftX : GuardPostRightX)
+            : homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
         patrolWait = (float)GD.RandRange(0.2f, 1.4f);
         sprite.SetFrameAndProgress(GD.RandRange(0, 3), 0f);
     }
@@ -182,6 +193,9 @@ public partial class Npc : Node2D
             case NpcRole.Tanod:
                 Guard(dt);
                 break;
+            case NpcRole.Guardia:
+                GuardPatrol(dt);
+                break;
         }
 
         if (hopTime > 0f)
@@ -238,6 +252,24 @@ public partial class Npc : Node2D
                 patrolGoalX = homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
             }
             patrolWait = (float)GD.RandRange(PatrolPauseMin, PatrolPauseMax) * 0.6f;
+        }
+    }
+
+    // Guardia walks the whole village, both sides: from GuardPostLeftX (left of Siga)
+    // to GuardPostRightX (right of Bakod), then back again.
+    private void GuardPatrol(float dt)
+    {
+        if (patrolWait > 0f)
+        {
+            patrolWait -= dt;
+            return;
+        }
+
+        if (MoveX(patrolGoalX, GuardSpeed, dt))
+        {
+            patrolDir = -patrolDir;
+            patrolGoalX = patrolDir < 0f ? GuardPostLeftX : GuardPostRightX;
+            patrolWait = (float)GD.RandRange(GuardPauseMin, GuardPauseMax);
         }
     }
 
@@ -473,10 +505,19 @@ public partial class Npc : Node2D
     }
 
     // Role tool in the right hand (x 5..6 px from the feet, y negative is up).
+    // Thin quad around the segment a-b: halfWidth on each side (for tools held at an angle).
+    private static Vector2[] Bar(Vector2 a, Vector2 b, float halfWidth)
+    {
+        Vector2 d = (b - a).Normalized();
+        Vector2 n = new Vector2(-d.Y, d.X) * halfWidth;
+        return new[] { a + n, b + n, b - n, a - n };
+    }
+
     private void SetTool(NpcRole role)
     {
         Color wood = new Color(0.45f, 0.30f, 0.16f);
         Color steel = new Color(0.62f, 0.64f, 0.68f);
+        toolStock.Polygon = new Vector2[0];
         switch (role)
         {
             case NpcRole.Manggagawa: // hammer
@@ -501,6 +542,14 @@ public partial class Npc : Node2D
                 };
                 toolHead.Color = steel;
                 break;
+            case NpcRole.Guardia: // rifle: wooden stock and body, steel barrel, held across the waist
+                toolStock.Polygon = Bar(new Vector2(3f, -9f), new Vector2(0.5f, -6.5f), 1.4f);
+                toolStock.Color = wood;
+                toolShaft.Polygon = Bar(new Vector2(2f, -10f), new Vector2(10f, -12f), 1.1f);
+                toolShaft.Color = wood;
+                toolHead.Polygon = Bar(new Vector2(9.5f, -11.8f), new Vector2(15f, -13.2f), 0.5f);
+                toolHead.Color = steel;
+                break;
             default:
                 toolShaft.Polygon = new Vector2[0];
                 toolHead.Polygon = new Vector2[0];
@@ -510,7 +559,8 @@ public partial class Npc : Node2D
 
     private void UpdateToolVisibility()
     {
-        bool hasTool = Role == NpcRole.Manggagawa || Role == NpcRole.Magsasaka || Role == NpcRole.Tanod;
+        bool hasTool = Role == NpcRole.Manggagawa || Role == NpcRole.Magsasaka || Role == NpcRole.Tanod
+            || Role == NpcRole.Guardia;
         bool busyHands = Role == NpcRole.Magsasaka && carrying; // the hoe is put away while the crop is carried
         tool.Visible = hasTool && !busyHands;
     }

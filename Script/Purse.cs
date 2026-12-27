@@ -203,6 +203,22 @@ public partial class Purse : Control
         }
     }
 
+    // The interaction label is pinned to the world box: redraw every frame while it is shown,
+    // so it tracks the camera (which has smoothing). When the player leaves the table range
+    // the closed HUD redraws once more with no prompt, so the label clears fully.
+    private bool promptShown;
+
+    public override void _Process(double delta)
+    {
+        if (table == null || IsOpen) return;
+        bool near = table.PlayerNear;
+        if (near || promptShown)
+        {
+            promptShown = near;
+            QueueRedraw();
+        }
+    }
+
     // E opens the table when the player is near it, and closes it when open.
     // Esc also closes it. (The player code ignores QuickExit on Esc while frozen.)
     public override void _PhysicsProcess(double delta)
@@ -253,10 +269,6 @@ public partial class Purse : Control
         {
             Npc target = hub.RecruitTarget;
             if (target != null) OpenRecruit(target);
-        }
-        else if (table.PlayerNear)
-        {
-            QueueRedraw(); // the interaction label follows the table as the camera moves
         }
     }
 

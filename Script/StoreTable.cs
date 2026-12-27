@@ -103,9 +103,12 @@ public partial class StoreTable : Node2D
     }
 
     // Screen point at the top middle of the world box: the HUD draws the interaction label here.
+    // CanvasLayer.GetCanvasTransform() is applied by hand: with an identity parent canvas transform,
+    // global-with-canvas ignores the camera, so the label would stay on screen while the camera pans.
     public Vector2 PromptScreenPos()
     {
-        return GetGlobalTransformWithCanvas() * BoxTopCenterWorld;
+        Vector2 world = GetGlobalTransform() * BoxTopCenterWorld;
+        return GetViewport().CanvasTransform * world;
     }
 
     // The HUD purse tells the table how big the screen is, so the panel layout fits it.

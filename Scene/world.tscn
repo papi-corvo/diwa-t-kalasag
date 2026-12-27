@@ -1272,6 +1272,8 @@ shader_parameter/depth_range = 100.0
 shader_parameter/pixel_size = 1.0
 shader_parameter/wave_strength = 3.0
 shader_parameter/wave_speed = 1.0
+shader_parameter/current_speed = 10.0
+shader_parameter/streak_strength = 0.7
 shader_parameter/reflectivity = 0.62
 shader_parameter/sparkle_strength = 0.9
 shader_parameter/shallow_color = Color(0.11, 0.4, 0.48, 1)
@@ -1336,8 +1338,8 @@ shape = SubResource("WorldBoundaryShape2D_emx41")
 [node name="Ilog" type="Polygon2D" parent="." unique_id=1707737695]
 z_index = 3
 material = SubResource("ShaderMaterial_ilog")
-position = Vector2(167, 125.00001)
-scale = Vector2(6.0625, 0.7200001)
+position = Vector2(273.50012, 125.00001)
+scale = Vector2(15.793751, 0.7200001)
 polygon = PackedVector2Array(-80, -50, -0.18106079, -50.000008, 80, -50, 80, -0.8114166, 80, 50, 0.021961212, 50, -80, 50, -79.99999, -0.09486389)
 script = ExtResource("9_ilog")
 

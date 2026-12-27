@@ -13,6 +13,9 @@ public partial class PLayerMovement : CharacterBody2D
 
     private const float WalkAnimMinSpeed = 6f; // px/s: the walk pose stays on while the player slides to a stop
 
+    // True while the HUD purse/table panel is open: the player stands still and Esc does not quit.
+    public bool Frozen { get; set; }
+
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
@@ -33,9 +36,9 @@ public partial class PLayerMovement : CharacterBody2D
         }
 
         // Get the input direction and determine the current speed based on whether the sprint action is pressed
-        float inputDir = Input.GetAxis("Left", "Right");
+        float inputDir = Frozen ? 0f : Input.GetAxis("Left", "Right");
         float currentSpeed = Speed;
-        if (Input.IsActionPressed("Sprint"))
+        if (!Frozen && Input.IsActionPressed("Sprint"))
         {
             currentSpeed = Sprint;
         }
@@ -71,8 +74,9 @@ public partial class PLayerMovement : CharacterBody2D
             playerAnimations.Play("idle");
         }
 
-        // Quick exit the game when the "QuickExit" action is just pressed
-        if (Input.IsActionJustPressed("QuickExit"))
+        // Quick exit the game when the "QuickExit" action is just pressed.
+        // Esc closes the table panel first when it is open (Frozen).
+        if (Input.IsActionJustPressed("QuickExit") && !(Frozen && Input.IsActionJustPressed("ui_cancel")))
         {
             GetTree().Quit();
         }

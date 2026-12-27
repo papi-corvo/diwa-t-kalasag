@@ -13,6 +13,8 @@
 [ext_resource type="PackedScene" uid="uid://rp00qmcggii7" path="res://Scene/TestSubjects/NpcTest.tscn" id="7_npc"]
 [ext_resource type="Shader" uid="uid://2ab8x3ikrk17" path="res://Shaders/ilog_water.gdshader" id="8_water"]
 [ext_resource type="Script" uid="uid://dgsgdfyrol2oe" path="res://Script/Ilog.cs" id="9_ilog"]
+[ext_resource type="Script" path="res://Script/StoreTable.cs" id="10_store"]
+[ext_resource type="Script" path="res://Script/Purse.cs" id="11_purse"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1384,6 +1386,11 @@ position = Vector2(226, 64)
 [node name="Kababayan4" parent="YSort/TestSubjects" unique_id=700333101 instance=ExtResource("7_npc")]
 position = Vector2(244, 64)
 
+[node name="StoreTable" type="Node2D" parent="YSort/TestSubjects"]
+position = Vector2(100, 64)
+script = ExtResource("10_store")
+Price = 12
+
 [node name="HUD" type="CanvasLayer" parent="." unique_id=58213674]
 
 [node name="FPS" type="Label" parent="HUD" unique_id=1479131638]
@@ -1412,3 +1419,13 @@ offset_right = 416.0
 offset_bottom = -16.0
 grow_vertical = 0
 theme_override_font_sizes/font_size = 14
+
+[node name="Purse" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("11_purse")
+TablePath = NodePath("../../YSort/TestSubjects/StoreTable")

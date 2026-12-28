@@ -343,15 +343,22 @@ the style of Kingdom's water (Noio's "sexy water"):
   wave crests, the foam line, the sparkles and the flow dashes downstream.
   Every flow line uses the same current, so the dashes stay flat (no sideways
   shear).
-- Waves: three sine layers, all travelling along +x (left to right) at slightly
-  different speeds, added together. They are gentle (`wave_strength` 1.8,
+- Waves: three sine layers, all travelling downstream (+x, left to right) at
+  the current speed x 0.95, 1.20 and 1.45, added together. Each layer is a rigid
+  slide (phase depends on x - speed * t only), so fronts never shear, and the
+  beats between layers also run downstream: no wave line creeps or looks like
+  it moves against the current. They are gentle (`wave_strength` 1.8,
   `wave_speed` 0.8) and move the reflection only about half a world pixel, so the
-  mirror stays almost straight. The crests tilt only a little, so the light wave
-  bands run almost along the river.
+  mirror stays almost straight. All crests lean downstream (to the right): lower
+  rows sit ahead of higher rows, so the wave lines lean with the current and never
+  cross like an X.
+- Wave bands: a soft light band on each crest and a faint darker trough just
+  ahead of it, both moving downstream with the waves.
 - Flow dashes: short light lines on single world-pixel rows that slide downstream.
   Each row has its own seed, length and speed, and only some rows and cells hold
-  a dash (`streak_strength`). They are sparse and fade in near the surface, so the
-  water reads as moving without looking like noise.
+  a dash (`streak_strength`). Each dash has its own brightness. They are sparse
+  and fade in near the surface, so the water reads as moving without looking
+  like noise.
 - Perspective: wavelength and wave height grow with depth (`persp`), so rows near
   the bottom roll longer and taller.
 - Pixel look: every sample is rounded to whole world pixels, so the camera zoom
@@ -388,6 +395,7 @@ The river can be moved, scaled or reshaped without deforming the look:
 | Uniform | Value | Meaning |
 |---|---|---|
 | surface_y | (auto) | World y of the water surface; set by `Script/Ilog.cs` |
+| flow_time | (auto) | Water time in seconds; set by `Script/Ilog.cs` (own clock, never jumps like `TIME`) |
 | depth_range | 44 | World px depth of the perspective and colour fade (style) |
 | reflection_depth | 48 | World px below the surface where the bank reflection fades out |
 | pixel_size | 1 | One drawn block in world px |
@@ -404,6 +412,41 @@ z_index 3, so the player (z_index 1), the tiles and the NPCs are mirrored. The
 reflection samples the screen texture, so the river must be inside the camera
 view to read correct pixels. Rows that mirror content above the top of the
 screen repeat the top screen row.
+
+## Day and night cycle (test)
+
+`World/DayNight` (`CanvasModulate`, `Script/DayNightCycle.cs`) tints the whole
+world canvas with one colour that changes over a 60 s day (`DayLengthSeconds`).
+`StartTime` 0.36 starts in the morning; time of day 0 = midnight, 0.25 = sunrise,
+0.5 = noon, 0.75 = sunset. The tint keys go midnight (cool blue 0.40, 0.47,
+0.74), sunrise (warm 1.00, 0.76, 0.64), noon (white 1, 1, 1), sunset (1.00,
+0.68, 0.52), dusk, and back to night, eased with smoothstep.
+
+What the tint covers, and why it lines up:
+
+- World canvas (tiles, `Ilog`, player, NPCs, structures, `WorldCoins` and its
+  `RiverFx` splash layer): `CanvasModulate` tints them all with the same colour.
+- River shader: the engine's `CanvasModulate` tints the river's final colour
+  like every other world object, so the water colour, bands, dashes, glints and
+  foam are not tinted in the shader. The reflection is the special case: it is
+  sampled from the screen texture, which already holds the tinted land, and the
+  engine then tints the output again. `DayNightCycle` sets the same colour as
+  the `ambient_tint` shader uniform, and the shader divides the reflection
+  sample by it. Result: land x tint, matched to the land it mirrors, no double
+  darkening. (Note: in Godot 4.8 a canvas_item shader's `COLOR` does not carry
+  `CanvasModulate`; the engine multiplies it in after the shader.)
+- Parallax `Background` (CanvasLayer, layer -1, currently hidden): a
+  `CanvasModulate` does not reach another `CanvasLayer`, so `DayNightCycle` sets
+  `Modulate` on the CanvasItems under it to the same colour.
+- Empty sky: the viewport clear colour is outside every canvas, so `DayNightCycle`
+  multiplies the start clear colour (`RenderingServer.DefaultClearColor`) by the
+  tint each frame. The sky therefore darkens with the world.
+- HUD (`HUD` CanvasLayer: FPS, Info, Hint, world labels, purse, store table and
+  recruit hand panels): not tinted, so text and the purse stay readable at night.
+- Coins, picking up coins, drops, the table panel and the recruit hand have no
+  dependency on the tint; they keep working the same at any time of day.
+- Test hooks: call `SetTimeOfDay(t)` on `World/DayNight` to jump, or set
+  `DayLengthSeconds = 0` to hold one time. `TintAt(t)` returns the colour.
 
 ## Project settings changed
 

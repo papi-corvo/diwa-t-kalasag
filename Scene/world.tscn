@@ -18,6 +18,7 @@
 [ext_resource type="Script" uid="uid://daqrptmd1ij36" path="res://Script/WorldLabels.cs" id="12_labels"]
 [ext_resource type="Script" uid="uid://jkyrmauclpjk" path="res://Script/WorldCoins.cs" id="13_coins"]
 [ext_resource type="Script" uid="uid://cb5pn4lesyixq" path="res://Script/ParallaxBackground.cs" id="14_bg"]
+[ext_resource type="Script" uid="uid://ddmcpagvngp7q" path="res://Script/DayNightCycle.cs" id="15_daynight"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1412,6 +1413,11 @@ script = ExtResource("10_store")
 
 [node name="WorldCoins" type="Node2D" parent="YSort" unique_id=1230818143]
 script = ExtResource("13_coins")
+
+[node name="DayNight" type="CanvasModulate" parent="." unique_id=612907441]
+script = ExtResource("15_daynight")
+BackgroundPath = NodePath("../Background")
+WaterPath = NodePath("../Ilog")
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=58213674]
 

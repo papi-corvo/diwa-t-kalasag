@@ -197,8 +197,11 @@ public partial class TestSubjects : Node2D
         }
         if (HintLabel != null)
         {
-            bool panelOpen = purse != null && purse.IsOpen;
-            HintLabel.Text = !panelOpen && near != null ? $"E: Pay {RecruitPrice} to recruit Kababayan" : "";
+            // Same order as E in Purse: table (its own prompt), recruit, open purse.
+            if (purse != null && purse.IsOpen) HintLabel.Text = "";
+            else if (purse != null && purse.TableNear) HintLabel.Text = "";
+            else if (near != null) HintLabel.Text = $"E: Pay {RecruitPrice} to recruit Kababayan";
+            else HintLabel.Text = "E: Open purse";
         }
     }
 }

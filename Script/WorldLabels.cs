@@ -2,7 +2,7 @@ using Godot;
 using System.Collections.Generic;
 
 // Screen-pixel labels for world things: place names, NPC role names and the "!" mark.
-// A Label in the world is drawn at a small font size and then enlarged by the camera zoom (4x),
+// A Label in the world is drawn at a small font size and then enlarged by the camera zoom (3x),
 // so it turns blocky. This HUD Control draws the same text at 1:1 screen pixels with a dark
 // outline, at the screen point that matches each thing's world position.
 public partial class WorldLabels : Control

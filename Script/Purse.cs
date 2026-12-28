@@ -1,42 +1,78 @@
 using Godot;
 using System.Collections.Generic;
 
-// HUD for the store table, drawn in screen pixels (sharp text, no world scaling):
+// HUD purse and store table, drawn in screen pixels (sharp text, no world scaling):
+// - The purse is ALWAYS on the left edge: an abaca (sako) pouch with a banig weave band.
+//   Shut, it is a tied sack that swells as the purse fills. Open, its mouth shows the inside
+//   and the coins, and the coins pile up in a round container (PouchRadius around PouchCenter).
+// - The pouch opens by itself near the table or a Kababayan (recruit range), and for a moment
+//   after a coin hops in. Shut, click the sack (or press E with nothing else in reach) to open
+//   it alone and take coins out; then E, Esc or the X on the pouch shuts it.
 // - Near the table, a screen-pixel label with a small pointer sits right above the world box:
 //   "E: Pay at the table" (crisp text, pinned to the table, never drawn in the zoomed world).
-// - Press E: the table panel pops up on the right side of the screen in a top-down isometric view,
-//   and the purse on the left edge. The table is now active and takes coins. The player cannot walk while open.
-// - Drag a coin from the purse into the box. The mouse speed at release becomes the throw:
+//   E opens the table panel on the right (top-down isometric view); the pouch stays open.
+//   The player cannot walk while a panel or the loose purse is open.
+// - Drag a coin from the open pouch into the box. The mouse speed at release becomes the throw:
 //   a fast throw slides, bounces off the box walls, hops and flips; a slow drop just settles.
-// - Drag a box coin back to the purse to take it back.  E or Esc closes the panel.  R resets.
-// - Recruit mode (hand panel): near a Kababayan, E opens the same purse and a panel with an
-//   open hand instead of the table. Drag coins onto the hand (HandCoins does the palm physics).
+//   Drag a box coin back to the purse to take it back.  E or Esc closes the panel.  R resets.
+// - Recruit mode (hand panel): near a Kababayan, E opens a panel with an open hand instead of
+//   the table. Drag coins onto the hand (HandCoins does the palm physics).
 //   Exact price pays the newcomer: the coins leave with them and TestSubjects.Recruit runs.
+// - A coin let go over the world (not the box, hand or purse) becomes a world coin
+//   (Script/WorldCoins.cs): the ground keeps it, the river takes it. Walking up to a ground
+//   coin picks it up for the pouch (when the pouch has room).
 public partial class Purse : Control
 {
     [Export] public NodePath TablePath { get; set; } = new NodePath("../../YSort/TestSubjects/StoreTable");
     [Export] public NodePath PlayerPath { get; set; } = new NodePath("../../YSort/TestPlayer");
     [Export] public NodePath SubjectsPath { get; set; } = new NodePath("../../YSort/TestSubjects");
+    [Export] public NodePath CoinsPath { get; set; } = new NodePath("../../YSort/WorldCoins");
 
+    private const int PurseCapacity = 9; // most coins the purse can hold
     private const float PurseRadius = 15f; // purse coin radius, screen px
+    private const float PouchRadius = 60f; // inside of the open pouch: a circle (screen px) that holds the coins
+    private const float PouchOuterR = 86f; // outer cloth of the open pouch, screen px
+    private const float PouchMouthR = 62f; // drawn opening (mouth) of the open pouch, screen px
+    private const float PouchCenterX = 96f; // center of the pouch on the left edge, screen px
+    private const float PouchPeekTime = 1.2f; // seconds the pouch shows its inside after a picked coin
     private const float DragRadius = 16f; // held coin radius, screen px
     private const float ThrowScale = 0.55f; // mouse speed -> throw speed (floor px per screen px)
     private const float HandPanelW = 372f; // recruit hand panel, same size as the table panel
     private const float HandPanelH = 400f;
     private const float PalmY = 190f; // palm center below the hand panel top, screen px
     private const float RecruitPaidDelay = 0.5f; // seconds the paid hand shows before the panel closes
-    private const int Cols = 3;
-    private const int GridX = 38; // first coin, from the purse rect left edge
-    private const int GridY = 62; // first coin, from the purse rect top edge
-    private const int GridStep = 40;
+    private const float ClosedPouchW = 88f; // shut pouch on the left edge, screen px
+    private const float ClosedPouchH = 104f;
+
+    // Pixel coin sprite sheet (same as the world coins): 4 rows (1, 5, 10, 25) x 8 spin frames.
+    private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
+    private const int SpinCell = 12; // source cell size, px
+    private const int SpinFrames = 8;
+    private const float CoinSpriteSize = 42f; // on-screen cell size for a purse coin, px
 
     private sealed class PurseCoin
     {
         public int Value;
-        public int Slot; // 0..8 in the 3x3 pouch grid
+        public Vector2 Pos; // coin center, screen px
+        public Vector2 Vel; // screen px/s
+        public float Z; // lift above the pouch floor, screen px (hop)
+        public float VelZ; // hop speed, screen px/s
+        public float Flip; // spin angle of the coin face
+        public float FlipSpeed;
+        public bool Resting;
     }
 
-    private enum PanelMode { None, Table, Recruit }
+    // Purse coin physics (screen px). The inside of the pouch is a box: coins fall, collide
+    // with each other and with the walls, and settle in a pile at the bottom.
+    private const float PurseGrav = 900f; // screen px/s²
+    private const float PurseRestitution = 0.28f; // bounce kept in a coin or wall hit
+    private const float PurseFloorFriction = 260f; // slows a coin sliding on the pouch floor, px/s²
+    private const float PurseZGrav = 420f; // screen px/s² for coin hops
+    private const float PurseZBounce = 0.45f; // speed kept on a pouch bounce
+    private const float PurseSpin = 12f; // rad/s while a coin tumbles
+    private const float PurseRest = 14f; // slower than this, on support: the coin settles
+
+    private enum PanelMode { None, Table, Recruit, Purse }
 
     private sealed class Held
     {
@@ -52,13 +88,18 @@ public partial class Purse : Control
     private StoreTable table;
     private PLayerMovement player;
     private TestSubjects hub;
+    private WorldCoins worldCoins;
+    private bool purseOpen; // the pouch is open: its inside and coins show, and its coins can be taken
+    private float peekTimer; // seconds the pouch stays open after a picked coin (out of range)
     private readonly List<PurseCoin> purseCoins = new();
+    private Texture2D coinSheet;
     private readonly HandCoins hand = new();
     private Held held;
     private Vector2 lastHeldPos;
     private float w;
     private float h;
     private Rect2 purseRect;
+    private Rect2 closedPouchRect;
     private Vector2 lastSize;
     private PanelMode mode = PanelMode.None;
     private Npc recruitTarget;
@@ -67,8 +108,14 @@ public partial class Purse : Control
 
     public bool IsOpen { get; private set; }
     public bool IsRecruitOpen => IsOpen && mode == PanelMode.Recruit;
+    public bool IsPurseOpen => purseOpen;
     public Rect2 PurseRect => purseRect;
     public int CoinsInPurse => purseCoins.Count;
+
+    // True while the purse has room for one more coin.
+    private bool HasPurseRoom => purseCoins.Count < PurseCapacity;
+
+    public bool TableNear => table != null && table.PlayerNear;
 
     public override void _Ready()
     {
@@ -76,6 +123,10 @@ public partial class Purse : Control
         if (table == null) GD.PushWarning("Purse: StoreTable not found at " + TablePath);
         player = GetNodeOrNull<PLayerMovement>(PlayerPath);
         hub = GetNodeOrNull<TestSubjects>(SubjectsPath);
+        worldCoins = GetNodeOrNull<WorldCoins>(CoinsPath);
+        if (worldCoins == null) GD.PushWarning("Purse: WorldCoins not found at " + CoinsPath);
+        coinSheet = GD.Load<Texture2D>(CoinSheetPath);
+        TextureFilter = TextureFilterEnum.Nearest; // sharp pixels for the coin sprite
 
         Vector2 view = Size.X > 0f ? Size : GetViewportRect().Size;
         ApplySize(view);
@@ -88,7 +139,8 @@ public partial class Purse : Control
         lastSize = size;
         w = size.X;
         h = size.Y;
-        purseRect = new Rect2(16f, h * 0.5f - 85f, 160f, 170f);
+        purseRect = new Rect2(PouchCenterX - PouchOuterR, h * 0.5f - PouchOuterR, PouchOuterR * 2f, PouchOuterR * 2f);
+        closedPouchRect = new Rect2(PouchCenterX - ClosedPouchW * 0.5f, h * 0.5f - ClosedPouchH * 0.5f, ClosedPouchW, ClosedPouchH);
         table?.SetScreenSize(size);
     }
 
@@ -97,14 +149,32 @@ public partial class Purse : Control
     {
         held = null;
         purseCoins.Clear();
+        peekTimer = 0f;
         int[] values = { 1, 1, 1, 5, 5, 5, 10, 10, 25 };
-        for (int i = 0; i < values.Length; i++)
+        // Settled pile in the round pouch: the 25 coin in the middle, 8 coins in a ring around it.
+        Vector2 center = PouchCenter;
+        float ring = PouchRadius - PurseRadius - 5f;
+        purseCoins.Add(new PurseCoin { Value = 25, Pos = center, Resting = true });
+        for (int i = 0; i < 8; i++)
         {
-            purseCoins.Add(new PurseCoin { Value = values[i], Slot = i });
+            float a = 0.39f + i * Mathf.Tau / 8f;
+            Vector2 pos = center + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * ring
+                + new Vector2((float)GD.RandRange(-1.5, 1.5), (float)GD.RandRange(-1.5, 1.5));
+            purseCoins.Add(new PurseCoin { Value = values[i], Pos = pos, Resting = true });
         }
         hand.Clear();
         recruitPaid = false;
         table?.ResetTable();
+        worldCoins?.ClearAll();
+        QueueRedraw();
+    }
+
+    // Open the pouch: its inside and coins show; the coins jostle and settle in the round pouch.
+    private void OpenPouch(bool jostle = true)
+    {
+        if (purseOpen) return;
+        purseOpen = true;
+        if (jostle) JostlePurse();
         QueueRedraw();
     }
 
@@ -114,6 +184,7 @@ public partial class Purse : Control
         if (table == null || IsOpen) return;
         mode = PanelMode.Table;
         IsOpen = true;
+        OpenPouch(); // the pouch stays open next to the panel
         if (player != null) player.Frozen = true;
         QueueRedraw();
     }
@@ -128,6 +199,18 @@ public partial class Purse : Control
         paidTimer = 0f;
         mode = PanelMode.Recruit;
         IsOpen = true;
+        OpenPouch(); // the pouch stays open next to the panel
+        if (player != null) player.Frozen = true;
+        QueueRedraw();
+    }
+
+    // Open the purse alone (no table or hand panel): drag a coin out to the ground or river.
+    public void OpenLoose()
+    {
+        if (IsOpen) return;
+        mode = PanelMode.Purse;
+        IsOpen = true;
+        OpenPouch();
         if (player != null) player.Frozen = true;
         QueueRedraw();
     }
@@ -148,16 +231,20 @@ public partial class Purse : Control
         recruitPaid = false;
         mode = PanelMode.None;
         IsOpen = false;
+        purseOpen = false;
+        peekTimer = 0f;
         if (player != null) player.Frozen = false;
         QueueRedraw();
     }
 
-    // Put every coin lying on the hand back into the purse.
+    // Put the coins lying on the hand back into the purse, up to the purse cap.
+    // A coin that does not fit falls on the ground at the player's feet.
     private void ReturnHandToPurse()
     {
         foreach (HandCoins.HandCoin c in hand.Coins)
         {
-            purseCoins.Add(new PurseCoin { Value = c.Value, Slot = NextFreeSlot() });
+            if (AddPurseCoin(c.Value, null, new Vector2((float)GD.RandRange(-40.0, 40.0), -60f))) continue;
+            if (worldCoins != null && player != null) worldCoins.Drop(c.Value, player.GlobalPosition, Vector2.Zero);
         }
         hand.Clear();
     }
@@ -168,25 +255,228 @@ public partial class Purse : Control
     // Center of the open palm on screen.
     private Vector2 HandPalmCenter => new Vector2(HandPanel.Position.X + HandPanelW * 0.5f, HandPanel.Position.Y + PalmY);
 
-    private Vector2 PurseSlotPos(int slot)
+    // Center of the pouch on the left edge of the screen (screen px).
+    private Vector2 PouchCenter => new Vector2(PouchCenterX, h * 0.5f);
+
+    // Keep a coin center inside the round pouch wall (the wall sits PouchRadius - radius from the center).
+    private Vector2 ClampToPouch(Vector2 pos, float radius)
     {
-        int col = slot % Cols;
-        int row = slot / Cols;
-        return new Vector2(purseRect.Position.X + GridX + col * GridStep, purseRect.Position.Y + GridY + row * GridStep);
+        return PouchCenter + (pos - PouchCenter).LimitLength(PouchRadius - radius);
     }
 
-    private int NextFreeSlot()
+    // Opening the pouch tips the coins: each gets a small random nudge, so they jostle and settle.
+    private void JostlePurse()
     {
-        for (int s = 0; s < 9; s++)
+        foreach (PurseCoin c in purseCoins)
         {
-            bool used = false;
-            foreach (PurseCoin c in purseCoins)
-            {
-                if (c.Slot == s) { used = true; break; }
-            }
-            if (!used) return s;
+            c.Resting = false;
+            c.Vel += new Vector2((float)GD.RandRange(-70.0, 70.0), (float)GD.RandRange(-120.0, -20.0));
+            c.FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * PurseSpin * (float)GD.RandRange(0.5, 1.0);
+            c.Z = Mathf.Max(c.Z, (float)GD.RandRange(4.0, 12.0));
+            c.VelZ = (float)GD.RandRange(-40.0, 0.0);
         }
-        return 0;
+    }
+
+    // Add a coin to the purse. It starts from fromPos (or the top of the pouch) and falls in.
+    // False when the purse is full: the coin is not added.
+    private bool AddPurseCoin(int value, Vector2? fromPos = null, Vector2? fromVel = null, bool quiet = false)
+    {
+        if (!HasPurseRoom) return false;
+        Vector2 c = PouchCenter;
+        // No set start point: the coin falls in from the top of the pouch.
+        Vector2 pos = fromPos ?? new Vector2(c.X + (float)GD.RandRange(-22.0, 22.0), c.Y - PouchRadius * 0.55f);
+        // Keep the drop point inside the round pouch.
+        pos = ClampToPouch(pos, PurseRadius);
+        Vector2 vel = fromVel ?? Vector2.Zero;
+        purseCoins.Add(new PurseCoin
+        {
+            Value = value,
+            Pos = pos,
+            Vel = vel,
+            Z = quiet ? 0f : 18f,
+            VelZ = quiet ? 0f : -50f,
+            Flip = quiet ? 0f : (float)GD.RandRange(0.0, Mathf.Tau),
+            FlipSpeed = quiet ? 0f : (GD.Randf() < 0.5f ? -1f : 1f) * PurseSpin,
+            Resting = quiet
+        });
+        return true;
+    }
+
+    // One physics step for the coins inside the round pouch. True while any coin moves.
+    private bool StepPurseCoins(float dt)
+    {
+        if (purseCoins.Count == 0 || dt <= 0f) return false;
+
+        // Sub-steps keep the collisions stable when the frame rate is low.
+        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 8);
+        float step = dt / steps;
+        bool moved = false;
+        for (int s = 0; s < steps; s++)
+        {
+            if (StepPurseOnce(step)) moved = true;
+        }
+        return moved;
+    }
+
+    private bool StepPurseOnce(float dt)
+    {
+        Vector2 center = PouchCenter;
+        const float r = PurseRadius;
+        float limit = PouchRadius - r; // how far a coin center may sit from the pouch center
+        bool moved = false;
+
+        // 1. Gravity, small hop and spin.
+        foreach (PurseCoin c in purseCoins)
+        {
+            if (c.Z > 0f || c.VelZ > 0f)
+            {
+                c.VelZ -= PurseZGrav * dt;
+                c.Z += c.VelZ * dt;
+                if (c.Z <= 0f)
+                {
+                    c.Z = 0f;
+                    c.VelZ = c.VelZ < -PurseZBounce * PurseZGrav * 0.05f ? -c.VelZ * PurseZBounce : 0f;
+                }
+                moved = true;
+            }
+
+            if (!c.Resting)
+            {
+                c.Vel.Y += PurseGrav * dt;
+                c.Pos += c.Vel * dt;
+                c.Flip += c.FlipSpeed * dt;
+                moved = true;
+            }
+        }
+
+        // 2. Coins collide with each other as equal circles. Three passes settle a pile.
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int i = 0; i < purseCoins.Count; i++)
+            {
+                for (int j = i + 1; j < purseCoins.Count; j++)
+                {
+                    PurseCoin a = purseCoins[i], b = purseCoins[j];
+                    Vector2 d = b.Pos - a.Pos;
+                    float dist = d.Length();
+                    float min = r * 2f;
+                    if (dist >= min - 0.01f) continue;
+
+                    Vector2 n = dist > 0.001f ? d / dist : new Vector2(1f, 0f);
+                    float overlap = min - dist;
+                    // Push the coins apart, each one moves half of the overlap.
+                    a.Pos -= n * (overlap * 0.5f);
+                    b.Pos += n * (overlap * 0.5f);
+
+                    // Soft bounce: exchange speed along the contact line (two sleeping coins skip it).
+                    float rel = (b.Vel - a.Vel).Dot(n);
+                    if (rel < 0f && !(a.Resting && b.Resting))
+                    {
+                        float impulse = -(1f + PurseRestitution) * rel * 0.5f;
+                        if (!a.Resting) a.Vel -= n * impulse;
+                        if (!b.Resting) b.Vel += n * impulse;
+                        if (Mathf.Abs(rel) > 30f)
+                        {
+                            if (Mathf.Abs(a.FlipSpeed) < 2f) a.FlipSpeed = -Mathf.Sign(n.X == 0f ? 1f : n.X) * PurseSpin;
+                            if (Mathf.Abs(b.FlipSpeed) < 2f) b.FlipSpeed = Mathf.Sign(n.X == 0f ? 1f : n.X) * PurseSpin;
+                        }
+                    }
+                    if (overlap > 0.5f)
+                    {
+                        a.Resting = false;
+                        b.Resting = false;
+                    }
+                    moved = true;
+                }
+            }
+        }
+
+        // 3. The round cloth wall: bounce, friction on the lower cloth, then let a supported coin settle.
+        foreach (PurseCoin c in purseCoins)
+        {
+            Vector2 d = c.Pos - center;
+            float dist = d.Length();
+            Vector2 n = dist > 0.001f ? d / dist : new Vector2(0f, 1f);
+            bool atWall = dist >= limit - 0.01f;
+            if (dist > limit)
+            {
+                c.Pos = center + n * limit;
+                float vn = c.Vel.Dot(n);
+                if (vn > 0f) c.Vel -= n * (vn * (1f + PurseRestitution));
+                if (n.Y > 0.05f)
+                {
+                    // The cloth under the coin slows its slide along the wall.
+                    Vector2 t = new Vector2(-n.Y, n.X);
+                    float vt = Mathf.MoveToward(c.Vel.Dot(t), 0f, PurseFloorFriction * n.Y * dt);
+                    c.Vel += t * (vt - c.Vel.Dot(t));
+                }
+                moved = true;
+            }
+
+            // Supported by the cloth below the widest part of the pouch, or by another coin under it.
+            bool supported = atWall && d.Y > 2f;
+            if (!supported)
+            {
+                foreach (PurseCoin o in purseCoins)
+                {
+                    if (o != c && o.Pos.Y > c.Pos.Y && o.Pos.DistanceTo(c.Pos) <= r * 2f + 0.8f) { supported = true; break; }
+                }
+            }
+
+            if (c.Resting)
+            {
+                // The pile moved away under it: the coin falls again.
+                if (!supported) { c.Resting = false; moved = true; }
+                continue;
+            }
+
+            bool slow = c.Vel.LengthSquared() < PurseRest * PurseRest && c.Z == 0f && c.VelZ == 0f;
+            if (slow)
+            {
+                // Turn the coin to face the player (nearest full turn). It rests only on support.
+                c.FlipSpeed = 0f;
+                float home = Mathf.Round(c.Flip / Mathf.Tau) * Mathf.Tau;
+                c.Flip = Mathf.MoveToward(c.Flip, home, 10f * dt);
+                if (supported)
+                {
+                    c.Vel = Vector2.Zero;
+                    c.Resting = Mathf.Abs(c.Flip - home) <= 0.002f;
+                }
+            }
+            else if (c.Vel.LengthSquared() < 900f)
+            {
+                c.FlipSpeed = Mathf.MoveToward(c.FlipSpeed, 0f, 30f * dt);
+            }
+            moved = true;
+        }
+        return moved;
+    }
+
+    // Close badge on the open pouch (loose purse mode): a small gold X on the top-right corner.
+    private Vector2 PouchCloseButton => PouchCenter + new Vector2(84f, -82f);
+
+    // Where a dragged coin goes back to the purse: on the open pouch or on the shut sack.
+    private bool OnPurse(Vector2 pos)
+    {
+        if (purseOpen) return pos.DistanceTo(PouchCenter) <= PouchOuterR;
+        return closedPouchRect.HasPoint(pos);
+    }
+
+    // Left mouse press: open or shut the purse, or pick up a coin.
+    private void OnPress(Vector2 pos)
+    {
+        if (!IsOpen)
+        {
+            if (!purseOpen && closedPouchRect.HasPoint(pos)) OpenLoose();
+            return;
+        }
+
+        if (mode == PanelMode.Purse && pos.DistanceTo(PouchCloseButton) <= 13f)
+        {
+            Close(); // the X on the open pouch shuts the loose purse
+            return;
+        }
+        Pick(pos);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -194,9 +484,9 @@ public partial class Purse : Control
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.R && IsOpen)
         {
             if (mode == PanelMode.Table) ResetGame();
-            else if (!recruitPaid)
+            else if (mode == PanelMode.Recruit && !recruitPaid)
             {
-                held = null;
+                ReturnHeld();
                 ReturnHandToPurse();
                 QueueRedraw();
             }
@@ -221,11 +511,12 @@ public partial class Purse : Control
 
     // E opens the table when the player is near it, and closes it when open.
     // Esc also closes it. (The player code ignores QuickExit on Esc while frozen.)
+    // While walking, the pouch opens by itself in range, and ground coins hop in as the
+    // player walks up to them.
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
         ApplySize(Size);
-        if (table == null) return;
 
         // Mouse speed while dragging a coin: smoothed over the last frames.
         if (held != null && dt > 0f)
@@ -235,6 +526,8 @@ public partial class Purse : Control
             lastHeldPos = held.Pos;
         }
 
+        if (StepPurseCoins(dt)) QueueRedraw(); // purse coins spring to slots and hop
+
         bool interact = Input.IsActionJustPressed("Interact");
         bool cancel = Input.IsActionJustPressed("ui_cancel");
         if (IsOpen)
@@ -242,9 +535,9 @@ public partial class Purse : Control
             if (mode == PanelMode.Table)
             {
                 if (interact || cancel) Close();
-                if (table.BoxMoving) QueueRedraw(); // box coins are sliding, hopping or flipping
+                if (table != null && table.BoxMoving) QueueRedraw(); // box coins are sliding, hopping or flipping
             }
-            else
+            else if (mode == PanelMode.Recruit)
             {
                 if (hand.Step(dt)) QueueRedraw(); // palm coins are sliding, hopping or flipping
                 if (recruitPaid)
@@ -258,18 +551,39 @@ public partial class Purse : Control
                     Close();
                 }
             }
+            else if (interact || cancel)
+            {
+                Close(); // the loose purse shuts
+            }
             return;
         }
 
-        if (interact && table.PlayerNear)
+        // Walk-by pickup: a ground coin in front of the walking player hops into the pouch.
+        if (worldCoins != null && player != null && HasPurseRoom
+            && worldCoins.TryWalkOver(player.GlobalPosition.X, player.Velocity.X, out int picked))
         {
-            Open();
+            AddPurseCoin(picked, null, new Vector2((float)GD.RandRange(-150.0, 150.0), -60f));
+            peekTimer = PouchPeekTime; // show the inside while the coin drops in
+            QueueRedraw();
         }
-        else if (interact && hub != null)
+
+        // The pouch opens by itself near the table or a Kababayan, and for a moment after a pickup.
+        bool inRange = (table != null && table.PlayerNear) || (hub != null && hub.RecruitTarget != null);
+        if (peekTimer > 0f) peekTimer = Mathf.Max(0f, peekTimer - dt);
+        if (inRange) OpenPouch();
+        else if (peekTimer > 0f) OpenPouch(false);
+        else if (purseOpen)
         {
-            Npc target = hub.RecruitTarget;
-            if (target != null) OpenRecruit(target);
+            purseOpen = false; // out of range: the pouch shuts
+            QueueRedraw();
         }
+
+        if (!interact) return;
+
+        // E opens the table, the recruit hand, or the purse alone.
+        if (table != null && table.PlayerNear) Open();
+        else if (hub != null && hub.RecruitTarget != null) OpenRecruit(hub.RecruitTarget);
+        else OpenLoose();
     }
 
     // Paid recruit: close the hand panel (paid coins are spent), then the newcomer takes a job.
@@ -298,20 +612,36 @@ public partial class Purse : Control
         if (held == null) return;
         Held c = held;
         held = null;
-        if (c.FromBox) table?.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
-        else if (c.FromHand) hand.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
-        else if (c.Coin != null) purseCoins.Add(c.Coin);
+        ReturnToSource(c);
     }
 
-    // Mouse (only while the table is open): press picks a box coin or a purse coin,
-    // motion drags it, release puts it in the box if the mouse is over the box on screen.
+    // Put a held coin back where it came from.
+    private void ReturnToSource(Held c)
+    {
+        if (c.FromBox) table?.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
+        else if (c.FromHand) hand.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
+        else if (c.Coin != null)
+        {
+            // Back in the purse: the coin falls back into the pile with the drag speed.
+            PurseCoin pc = c.Coin;
+            pc.Vel = c.Vel * 0.35f;
+            pc.Pos = ClampToPouch(pc.Pos, PurseRadius);
+            pc.Resting = false;
+            pc.FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * PurseSpin;
+            pc.Z = Mathf.Max(pc.Z, 8f);
+            pc.VelZ = -30f;
+            purseCoins.Add(pc);
+        }
+    }
+
+    // Mouse: click the purse to open or shut it, drag coins. A held coin follows the pointer,
+    // and the release point decides where the coin goes.
     public override void _GuiInput(InputEvent @event)
     {
-        if (!IsOpen) return;
         if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
         {
-            if (mb.Pressed) Pick(mb.Position);
-            else Drop(mb.Position);
+            if (mb.Pressed) OnPress(mb.Position);
+            else if (IsOpen) Drop(mb.Position);
         }
         else if (@event is InputEventMouseMotion mm && held != null)
         {
@@ -323,7 +653,7 @@ public partial class Purse : Control
     private void Pick(Vector2 pos)
     {
         if (mode == PanelMode.Recruit && recruitPaid) return; // closed after paying
-        if (table == null || (mode == PanelMode.Table && table.IsPaid)) return;
+        if (mode == PanelMode.Table && (table == null || table.IsPaid)) return;
         if (held != null) ReturnHeld(); // a release was missed: never strand the held coin
 
         // 1a. A coin on the newcomer's hand (recruit mode)?
@@ -354,11 +684,12 @@ public partial class Purse : Control
             }
         }
 
-        // 2. A coin in the purse (top of the pouch first: last drawn is picked first).
+        // 2. A coin in the open purse (top of the pouch first: last drawn is picked first).
+        if (!purseOpen) return;
         for (int i = purseCoins.Count - 1; i >= 0; i--)
         {
             PurseCoin c = purseCoins[i];
-            if (PurseSlotPos(c.Slot).DistanceTo(pos) <= PurseRadius + 3f)
+            if (c.Pos.DistanceTo(pos) <= PurseRadius + 3f)
             {
                 purseCoins.RemoveAt(i);
                 StartHeld(c.Value, pos);
@@ -390,66 +721,119 @@ public partial class Purse : Control
                 hand.AddCoin(c.Value, palmFloor, palmVel);
                 CheckHandPaid();
             }
-            else if (c.FromHand)
+            else if (OnPurse(pos))
             {
-                // A hand coin let go outside the hand: back to the purse if dropped on it,
-                // otherwise it goes back where it rested on the palm.
-                if (purseRect.HasPoint(pos)) purseCoins.Add(new PurseCoin { Value = c.Value, Slot = NextFreeSlot() });
-                else hand.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
+                // Dropped on the purse: the coin goes into the purse. If the purse is full,
+                // the coin goes back where it came from.
+                if (!AddPurseCoin(c.Value, pos, c.Vel * 0.5f)) ReturnToSource(c);
+            }
+            else if (HandPanel.HasPoint(pos))
+            {
+                // Let go on the panel but not on the palm: back where it came from.
+                ReturnToSource(c);
             }
             else
             {
-                // A purse coin let go outside the hand stays in the purse.
-                if (c.Coin != null) purseCoins.Add(c.Coin);
+                // Let go over the world: the coin drops on the ground or in the river.
+                DropToWorldOrReturn(c, pos);
             }
             QueueRedraw();
             return;
         }
 
-        if (table != null && table.ScreenToBoxFloor(pos, out Vector2 floor))
+        if (mode == PanelMode.Table)
         {
-            // Landed in the box on the table: the drag speed becomes the throw.
-            Vector2 floorVel = table.ScreenDeltaToBoxDelta(c.Vel) * ThrowScale;
-            table.AddCoin(c.Value, floor, floorVel);
+            if (table != null && table.ScreenToBoxFloor(pos, out Vector2 floor))
+            {
+                // Landed in the box on the table: the drag speed becomes the throw.
+                Vector2 floorVel = table.ScreenDeltaToBoxDelta(c.Vel) * ThrowScale;
+                table.AddCoin(c.Value, floor, floorVel);
+            }
+            else if (OnPurse(pos))
+            {
+                // Dropped on the purse: the coin goes into the purse. If the purse is full,
+                // the coin goes back where it came from.
+                if (!AddPurseCoin(c.Value, pos, c.Vel * 0.5f)) ReturnToSource(c);
+            }
+            else if (table != null && table.PanelRect.HasPoint(pos))
+            {
+                // Let go on the table panel but not in the box: back where it came from.
+                ReturnToSource(c);
+            }
+            else
+            {
+                // Let go over the world: the coin drops on the ground or in the river.
+                DropToWorldOrReturn(c, pos);
+            }
+            QueueRedraw();
+            return;
         }
-        else if (purseRect.HasPoint(pos) || !c.FromBox)
-        {
-            // Back in the purse: dropped on the purse, or a purse coin let go somewhere else.
-            if (c.FromBox) purseCoins.Add(new PurseCoin { Value = c.Value, Slot = NextFreeSlot() });
-            else if (c.Coin != null) purseCoins.Add(c.Coin);
-        }
-        else
-        {
-            // A box coin let go outside the box and outside the purse goes back where it rested.
-            table.AddCoin(c.Value, c.RestFloor, Vector2.Zero);
-        }
+
+        // Loose purse: dropped back in the purse, or out in the world.
+        if (OnPurse(pos)) ReturnToSource(c);
+        else DropToWorldOrReturn(c, pos);
         QueueRedraw();
     }
 
-    private static Color CoinColor(int value, out Color rim)
+    // A coin let go over the world screen point becomes a world coin (ground or river).
+    private void DropToWorldOrReturn(Held c, Vector2 screenPos)
     {
-        switch (value)
+        if (worldCoins == null)
         {
-            case 1: rim = new Color(0.56f, 0.34f, 0.18f); return new Color(0.78f, 0.50f, 0.30f); // copper
-            case 5: rim = new Color(0.55f, 0.58f, 0.63f); return new Color(0.80f, 0.82f, 0.86f); // silver
-            case 10: rim = new Color(0.64f, 0.48f, 0.22f); return new Color(0.88f, 0.72f, 0.38f); // brass
-            default: rim = new Color(0.70f, 0.54f, 0.18f); return new Color(0.96f, 0.82f, 0.35f); // gold
+            ReturnToSource(c);
+            return;
+        }
+
+        // Screen point and mouse speed -> world point and world speed.
+        Transform2D toWorld = GetViewport().GetCanvasTransform().AffineInverse();
+        Vector2 worldPos = toWorld * screenPos;
+        Vector2 worldVel = toWorld.BasisXform(c.Vel);
+        worldCoins.Drop(c.Value, worldPos, worldVel);
+    }
+
+    // A coin in the open purse: the same pixel-art 3D coin sprite as in the world.
+    private void DrawPurseCoin(PurseCoin c)
+    {
+        DrawCoinSprite(c.Pos, c.Value, PurseRadius, c.Flip, c.Z);
+    }
+
+    // Pixel coin sprite (same sheet as the world coins) with its floor shadow. Z lifts it
+    // while it hops; the spin frames turn the coin. The value shows on the face when it is front-on.
+    private void DrawCoinSprite(Vector2 pos, int value, float r, float flip, float z)
+    {
+        float lift = Mathf.Min(z / 26f, 1f);
+        Vector2 p = pos - new Vector2(0f, z);
+
+        // Shadow on the pouch floor: smaller and fainter while the coin is up.
+        DrawIsoCircle(pos, r * (1f - 0.28f * lift), new Color(0f, 0f, 0f, 0.32f * (1f - 0.6f * lift)));
+
+        if (coinSheet != null)
+        {
+            int row = value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
+            int frame = Mathf.Wrap(Mathf.FloorToInt(flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
+            Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
+            float cell = CoinSpriteSize * (r / PurseRadius);
+            Rect2 dst = new Rect2(p - new Vector2(cell * 0.5f, cell * 0.5f), cell, cell);
+            DrawTextureRectRegion(coinSheet, dst, src);
+        }
+
+        if (Mathf.Abs(Mathf.Cos(flip)) > 0.55f)
+        {
+            string text = value.ToString();
+            int font = r > 18f ? 22 : (value >= 10 ? 12 : 14);
+            Font f = ThemeDB.FallbackFont;
+            Vector2 size = f.GetStringSize(text, HorizontalAlignment.Left, -1, font);
+            DrawString(f, new Vector2(p.X - size.X * 0.5f, p.Y + font * 0.36f), text,
+                HorizontalAlignment.Left, -1, font, new Color(0.16f, 0.11f, 0.06f));
         }
     }
 
-    // Round coin in the purse or in the hand (screen px).
-    private void DrawCoin(Vector2 pos, int value, float r)
+    // Flat shadow circle on the pouch floor.
+    private void DrawIsoCircle(Vector2 center, float radius, Color color)
     {
-        Color face = CoinColor(value, out Color rim);
-        DrawCircle(pos, r, rim);
-        DrawCircle(pos, r - (r > 15f ? 3f : 2f), face);
-
-        string text = value.ToString();
-        int font = value >= 10 ? 12 : 14;
-        Font f = ThemeDB.FallbackFont;
-        Vector2 size = f.GetStringSize(text, HorizontalAlignment.Left, -1, font);
-        DrawString(f, new Vector2(pos.X - size.X * 0.5f, pos.Y + font * 0.36f), text,
-            HorizontalAlignment.Left, -1, font, new Color(0.16f, 0.11f, 0.06f));
+        DrawSetTransform(center, 0f, new Vector2(1f, 0.62f));
+        DrawCircle(Vector2.Zero, radius, color);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     // Flat ellipse lying on the table plane: a circle squashed by minor and tilted to the floor x axis.
@@ -460,25 +844,32 @@ public partial class Purse : Control
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
-    // A box coin on the table floor: shadow, coin (squashed while it flips), value number.
-    // Z lifts it above the floor during a hop; |cos(Flip)| is 1 flat and 0 edge-on.
+    // A box coin on the table floor: the same pixel coin sprite as the world coins, lying flat
+    // on the table plane (squashed and tilted like the box floor), with a shadow and the value
+    // number. Z lifts it above the floor during a hop; the spin frames turn the coin.
     private void DrawBoxCoin(StoreTable.BoxCoin c)
     {
         Vector2 ground = table.BoxToScreen(c.Floor);
         Vector2 p = ground - new Vector2(0f, c.Z);
-        float k = Mathf.Abs(Mathf.Cos(c.Flip));
 
         // Shadow on the box floor: smaller and fainter while the coin is in the air.
         float lift = Mathf.Min(c.Z / 50f, 0.6f);
         DrawIsoEllipse(ground, StoreTable.CoinR * (1f - 0.3f * lift), StoreTable.IsoFlat,
             new Color(0f, 0f, 0f, 0.35f * (1f - lift)));
 
-        Color face = CoinColor(c.Value, out Color rim);
-        float minor = StoreTable.IsoFlat * Mathf.Max(k, 0.10f);
-        DrawIsoEllipse(p, StoreTable.CoinR, minor, rim);
-        DrawIsoEllipse(p, StoreTable.CoinR - 2.2f, minor, face);
+        if (coinSheet != null)
+        {
+            int row = c.Value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
+            int frame = Mathf.Wrap(Mathf.FloorToInt(c.Flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
+            Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
+            float cell = CoinSpriteSize * (StoreTable.CoinR / PurseRadius);
+            // Same plane transform as the floor: tilt by the floor x axis, then squash by IsoFlat.
+            DrawSetTransform(p, StoreTable.IsoAngle, new Vector2(1f, StoreTable.IsoFlat));
+            DrawTextureRectRegion(coinSheet, new Rect2(-cell * 0.5f, -cell * 0.5f, cell, cell), src);
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        }
 
-        if (k > 0.35f)
+        if (Mathf.Abs(Mathf.Cos(c.Flip)) > 0.55f)
         {
             string text = c.Value.ToString();
             int font = c.Value >= 10 ? 10 : 12;
@@ -636,21 +1027,190 @@ public partial class Purse : Control
         DrawTextCentered("R: reset      E / Esc: close", cx, y0 + 370f, 12, hint);
     }
 
-    // Small leather purse on the left edge of the screen.
-    private void DrawPurse()
-    {
-        Color ink = new Color(0.95f, 0.92f, 0.84f);
-        DrawRect(purseRect.Grow(3f), new Color(0.18f, 0.11f, 0.06f));
-        DrawRect(purseRect, new Color(0.50f, 0.31f, 0.17f));
-        DrawRect(new Rect2(purseRect.Position.X, purseRect.Position.Y, purseRect.Size.X, 24f), new Color(0.40f, 0.24f, 0.12f));
-        DrawCircle(new Vector2(purseRect.Position.X + purseRect.Size.X * 0.5f, purseRect.Position.Y + 24f), 7f, new Color(0.95f, 0.80f, 0.35f));
-        DrawTextCentered("Purse", purseRect.Position.X + purseRect.Size.X * 0.5f, purseRect.Position.Y - 9f, 18, ink);
+    // Pouch cloth palette: abaca (sako) tan, a banig woven band, and a braided abaca cord.
+    private static readonly Color AbacaLine = new Color(0.20f, 0.12f, 0.06f);
+    private static readonly Color AbacaBase = new Color(0.74f, 0.61f, 0.40f);
+    private static readonly Color AbacaLight = new Color(0.86f, 0.74f, 0.52f);
+    private static readonly Color BanigRust = new Color(0.60f, 0.30f, 0.17f);
+    private static readonly Color BanigCream = new Color(0.92f, 0.84f, 0.64f);
+    private static readonly Color CordBase = new Color(0.88f, 0.76f, 0.48f);
+    private static readonly Color CordDark = new Color(0.60f, 0.46f, 0.25f);
+    private static readonly Color PouchInside = new Color(0.17f, 0.11f, 0.07f);
+    private static readonly Color PouchInsideWall = new Color(0.34f, 0.24f, 0.15f);
 
-        foreach (PurseCoin c in purseCoins) DrawCoin(PurseSlotPos(c.Slot), c.Value, PurseRadius);
+    // Abaca weave: rows of short dashes across the cloth (every other row shifted).
+    private void DrawWeave(float x0, float x1, float y, bool shift)
+    {
+        Color weave = new Color(0.56f, 0.44f, 0.27f, 0.55f);
+        for (float x = x0 + (shift ? 0f : 5f); x < x1 - 2f; x += 11f)
+        {
+            DrawLine(new Vector2(x, y), new Vector2(Mathf.Min(x + 6f, x1), y), weave, 2f);
+        }
+    }
+
+    // Close badge of the open pouch in the loose purse mode: a small gold X at the top right.
+    private void DrawPouchCloseBadge()
+    {
+        Vector2 b = PouchCloseButton;
+        DrawCircle(b, 13f, AbacaLine);
+        DrawCircle(b, 11f, new Color(0.95f, 0.80f, 0.35f));
+        DrawLine(b + new Vector2(-4f, -4f), b + new Vector2(4f, 4f), new Color(0.20f, 0.12f, 0.06f), 2.5f);
+        DrawLine(b + new Vector2(4f, -4f), b + new Vector2(-4f, 4f), new Color(0.20f, 0.12f, 0.06f), 2.5f);
+    }
+
+    // Open pouch on the left edge: a round abaca sack with its mouth open, so the inside shows
+    // and the coins pile up in it. The coin container is the circle of radius PouchRadius
+    // around PouchCenter; the mouth is drawn around it with the gathered cloth and drawstring.
+    private void DrawOpenPouch()
+    {
+        Vector2 c = PouchCenter;
+        float outer = PouchOuterR;
+        float mouth = PouchMouthR;
+
+        // 1. Cloth body (the outside of the sack).
+        DrawEllipse(c + new Vector2(0f, 3f), outer, outer - 2f, AbacaLine);
+        DrawEllipse(c + new Vector2(0f, 3f), outer - 3f, outer - 5f, AbacaBase);
+
+        // 2. Abaca weave across the cloth.
+        for (float y = c.Y - outer + 10f; y < c.Y + outer + 2f; y += 8f)
+        {
+            float dy = (y - (c.Y + 3f)) / (outer - 6f);
+            if (dy <= -0.97f || dy >= 0.97f) continue;
+            float half = (outer - 4f) * Mathf.Sqrt(1f - dy * dy);
+            DrawWeave(c.X - half, c.X + half, y, ((int)(y / 8f) & 1) == 0);
+        }
+
+        // 3. Banig weave band around the lower cloth: rust band with cream stitches.
+        float bandR = outer - 12f;
+        DrawArc(c, bandR, 0.32f, Mathf.Pi - 0.32f, 36, AbacaLine, 10f);
+        DrawArc(c, bandR, 0.32f, Mathf.Pi - 0.32f, 36, BanigRust, 6f);
+        for (float a = 0.42f; a < Mathf.Pi - 0.45f; a += 0.075f)
+        {
+            DrawArc(c, bandR, a, a + 0.035f, 4, BanigCream, 6f);
+        }
+
+        // 4. Gathered cloth around the mouth: soft folds pulled in toward the drawstring.
+        for (int i = 0; i < 13; i++)
+        {
+            float a = Mathf.Pi * (0.86f + 1.28f * i / 12f); // lower left, over the top, to lower right
+            Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            Vector2 side = new Vector2(-dir.Y, dir.X);
+            DrawLine(c + dir * (mouth + 5f), c + dir * (outer - (i % 2 == 0 ? 7f : 12f)),
+                new Color(0.42f, 0.31f, 0.17f, 0.85f), 3f);
+            DrawLine(c + dir * (mouth + 7f) + side * 2f, c + dir * (outer - 10f) + side * 2f,
+                new Color(0.86f, 0.74f, 0.52f, 0.55f), 2f);
+        }
+
+        // 5. Rolled hem around the mouth, then the inside of the pouch (the far wall shows at the top).
+        DrawArc(c, mouth + 3f, 0f, Mathf.Tau, 48, AbacaLine, 12f);
+        DrawArc(c, mouth + 3f, 0f, Mathf.Tau, 48, AbacaLight, 7f);
+        DrawCircle(c, mouth, AbacaLine);
+        DrawCircle(c, mouth - 2f, PouchInside);
+        DrawArc(c, mouth - 11f, Mathf.Pi * 1.06f, Mathf.Pi * 1.94f, 24, PouchInsideWall, 13f);
+
+        // 6. The coins in the round pile.
+        foreach (PurseCoin coin in purseCoins) DrawPurseCoin(coin);
+
+        // 7. Front of the hem drawn over the coins' lower edge.
+        DrawArc(c, mouth + 3f, -0.06f, Mathf.Pi + 0.06f, 30, AbacaLine, 12f);
+        DrawArc(c, mouth + 3f, -0.02f, Mathf.Pi + 0.02f, 30, AbacaLight, 7f);
+        DrawArc(c, mouth - 1f, 0.08f, Mathf.Pi - 0.08f, 30, AbacaLine, 2f);
+
+        // 8. Braided abaca drawstring over the gathered cloth, with a knot and two tassels.
+        float cordR = mouth + 16f;
+        DrawArc(c, cordR, Mathf.Pi + 0.26f, Mathf.Tau - 0.22f, 30, AbacaLine, 9f);
+        DrawArc(c, cordR, Mathf.Pi + 0.26f, Mathf.Tau - 0.22f, 30, CordBase, 5f);
+        Vector2 knot = c + new Vector2(Mathf.Cos(Mathf.Tau - 0.22f), Mathf.Sin(Mathf.Tau - 0.22f)) * cordR;
+        Vector2 tasselA = knot + new Vector2(13f, 26f);
+        Vector2 tasselB = knot + new Vector2(22f, 16f);
+        DrawCapsule(knot, tasselA, 6f, CordDark);
+        DrawCapsule(knot, tasselB, 6f, CordDark);
+        DrawCapsule(knot, tasselA, 3.5f, CordBase);
+        DrawCapsule(knot, tasselB, 3.5f, CordBase);
+        DrawEllipse(tasselA + new Vector2(1f, 3f), 5f, 7f, CordDark);
+        DrawEllipse(tasselA + new Vector2(1f, 3f), 3.5f, 5.5f, CordBase);
+        DrawEllipse(tasselB + new Vector2(1f, 3f), 5f, 7f, CordDark);
+        DrawEllipse(tasselB + new Vector2(1f, 3f), 3.5f, 5.5f, CordBase);
+        DrawCircle(knot, 8f, AbacaLine);
+        DrawCircle(knot, 6f, new Color(0.95f, 0.80f, 0.35f));
+
+        DrawTextCentered("Purse", c.X, c.Y - outer - 8f, 18, new Color(0.95f, 0.92f, 0.84f));
+    }
+
+    // Shut pouch: a tied abaca sack (sako) with a banig band. It swells as the purse fills up.
+    private void DrawClosedPurse(Rect2 r)
+    {
+        float cx = r.Position.X + r.Size.X * 0.5f;
+        float top = r.Position.Y;
+        Color ink = new Color(0.95f, 0.92f, 0.84f);
+        Color hint = new Color(0.84f, 0.80f, 0.70f);
+        float fill = Mathf.Clamp(purseCoins.Count / (float)PurseCapacity, 0f, 1f);
+
+        DrawTextCentered("Purse", cx, top - 10f, 18, ink);
+
+        // Body: a round sack that grows with the coins in it.
+        float rx = 31f + 8f * fill;
+        float ry = 25f + 9f * fill;
+        Vector2 body = new Vector2(cx, top + 34f + ry);
+        DrawEllipse(body, rx + 3f, ry + 3f, AbacaLine);
+        DrawEllipse(body, rx, ry, AbacaBase);
+
+        // Abaca weave rows.
+        for (float y = body.Y - ry + 8f; y < body.Y + ry - 2f; y += 7f)
+        {
+            float dy = (y - body.Y) / ry;
+            if (dy <= -0.9f || dy >= 0.9f) continue;
+            float half = rx * Mathf.Sqrt(1f - dy * dy);
+            DrawWeave(body.X - half + 2f, body.X + half - 2f, y, ((int)(y / 7f) & 1) == 0);
+        }
+
+        // Banig band across the belly.
+        float bandDy = ry * 0.32f;
+        float bandHalf = rx * Mathf.Sqrt(1f - (bandDy / ry) * (bandDy / ry)) - 2f;
+        DrawEllipse(body + new Vector2(0f, bandDy), bandHalf, 6f, BanigRust);
+        DrawEllipse(body + new Vector2(0f, bandDy), bandHalf - 2f, 2.5f, BanigCream);
+        for (float x = -bandHalf + 8f; x < bandHalf - 8f; x += 8f)
+        {
+            DrawLine(body + new Vector2(x, bandDy - 3f), body + new Vector2(x + 3f, bandDy + 3f), BanigRust, 2f);
+        }
+
+        // Gathered top (three lobes) and the tied drawstring.
+        Vector2 neck = new Vector2(cx, top + 22f);
+        DrawEllipse(neck + new Vector2(-15f, 0f), 16f, 11f, AbacaLine);
+        DrawEllipse(neck + new Vector2(15f, 0f), 16f, 11f, AbacaLine);
+        DrawEllipse(neck, 18f, 12f, AbacaLine);
+        DrawEllipse(neck + new Vector2(-15f, 1f), 14f, 9f, AbacaLight);
+        DrawEllipse(neck + new Vector2(15f, 1f), 14f, 9f, AbacaLight);
+        DrawEllipse(neck + new Vector2(0f, 1f), 16f, 10f, AbacaLight);
+
+        float tieY = top + 32f;
+        DrawCapsule(new Vector2(cx - 26f, tieY), new Vector2(cx + 26f, tieY), 9f, AbacaLine);
+        DrawCapsule(new Vector2(cx - 25f, tieY), new Vector2(cx + 25f, tieY), 5f, CordBase);
+
+        // Knot with two hanging tassels.
+        DrawCircle(new Vector2(cx, tieY), 7f, AbacaLine);
+        DrawCircle(new Vector2(cx, tieY), 5f, new Color(0.95f, 0.80f, 0.35f));
+        Vector2 tasselA = new Vector2(cx - 11f, tieY + 16f);
+        Vector2 tasselB = new Vector2(cx + 12f, tieY + 15f);
+        DrawCapsule(new Vector2(cx - 2f, tieY + 4f), tasselA, 5f, CordDark);
+        DrawCapsule(new Vector2(cx + 2f, tieY + 4f), tasselB, 5f, CordDark);
+        DrawEllipse(tasselA + new Vector2(0f, 2f), 4f, 6f, CordDark);
+        DrawEllipse(tasselB + new Vector2(0f, 2f), 4f, 6f, CordDark);
+
+        DrawTextCentered("Click to open", cx, r.End.Y + 14f, 12, hint);
     }
 
     private void DrawMessages()
     {
+        if (mode == PanelMode.Purse)
+        {
+            Color ink = new Color(0.95f, 0.92f, 0.84f);
+            Color hint = new Color(0.84f, 0.80f, 0.70f);
+            DrawTextCenteredOutlined("Drag a coin out: the ground keeps it, the river takes it.", w * 0.5f, 38f, 18, ink, 4);
+            DrawTextCenteredOutlined("E / Esc: close", w * 0.5f, 62f, 14, hint, 3);
+            return;
+        }
+
         if (mode == PanelMode.Table)
         {
             if (table.IsPaid) DrawTextCentered("Paid!  Press R to play again.", w * 0.5f, h - 18f, 22, new Color(0.70f, 0.95f, 0.55f));
@@ -722,13 +1282,13 @@ public partial class Purse : Control
         DrawLine(new Vector2(pc.X - 10f, pc.Y + 14f), new Vector2(pc.X + 46f, pc.Y + 4f), crease, 2f);
     }
 
-    // A coin lying on the palm: shadow, coin (squashed while it flips), value number.
-    // Z lifts it above the palm during a hop; |cos(Flip)| is 1 flat and 0 edge-on.
+    // A coin lying on the palm: the same pixel coin sprite as the world coins, lying flat on the
+    // palm plane (squashed like the palm), with a shadow and the value number. Z lifts it above
+    // the palm during a hop; the spin frames turn the coin.
     private void DrawHandCoin(HandCoins.HandCoin c)
     {
         Vector2 ground = HandCoins.CoinScreen(HandPalmCenter, c.Floor);
         Vector2 p = ground - new Vector2(0f, c.Z);
-        float k = Mathf.Abs(Mathf.Cos(c.Flip));
         float lift = Mathf.Min(c.Z / 50f, 0.6f);
         float r = HandCoins.CoinR;
 
@@ -736,12 +1296,19 @@ public partial class Purse : Control
         DrawEllipse(ground, r * (1f - 0.3f * lift), r * HandCoins.Squash * (1f - 0.3f * lift),
             new Color(0.20f, 0.12f, 0.06f, 0.35f * (1f - lift)));
 
-        Color face = CoinColor(c.Value, out Color rim);
-        float minor = HandCoins.Squash * Mathf.Max(k, 0.10f);
-        DrawEllipse(p, r, r * minor, rim);
-        DrawEllipse(p, r - 2.5f, (r - 2.5f) * minor, face);
+        if (coinSheet != null)
+        {
+            int row = c.Value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
+            int frame = Mathf.Wrap(Mathf.FloorToInt(c.Flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
+            Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
+            float cell = CoinSpriteSize * (r / PurseRadius);
+            // Same plane transform as the palm: squash y by Squash.
+            DrawSetTransform(p, 0f, new Vector2(1f, HandCoins.Squash));
+            DrawTextureRectRegion(coinSheet, new Rect2(-cell * 0.5f, -cell * 0.5f, cell, cell), src);
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        }
 
-        if (k > 0.35f)
+        if (Mathf.Abs(Mathf.Cos(c.Flip)) > 0.55f)
         {
             string text = c.Value.ToString();
             int font = c.Value >= 10 ? 12 : 14;
@@ -783,21 +1350,23 @@ public partial class Purse : Control
 
     public override void _Draw()
     {
-        if (table == null) return;
-
         if (IsOpen)
         {
             if (mode == PanelMode.Table) DrawPanel();
-            else DrawHandPanel();
-            DrawPurse();
+            else if (mode == PanelMode.Recruit) DrawHandPanel();
+            if (purseOpen) DrawOpenPouch();
+            else DrawClosedPurse(closedPouchRect);
+            if (mode == PanelMode.Purse) DrawPouchCloseBadge();
             DrawMessages();
         }
-        else if (table.PlayerNear)
+        else
         {
-            DrawPrompt();
+            if (purseOpen) DrawOpenPouch();
+            else DrawClosedPurse(closedPouchRect);
+            if (table != null && table.PlayerNear) DrawPrompt();
         }
 
         // Held coin on top of everything, in screen pixels.
-        if (held != null) DrawCoin(held.Pos, held.Value, DragRadius);
+        if (held != null) DrawCoinSprite(held.Pos, held.Value, DragRadius, 0f, 0f);
     }
 }

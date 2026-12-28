@@ -34,9 +34,11 @@ Setting rules:
 | A | Walk left (`Left`) |
 | D | Walk right (`Right`) |
 | Shift | Sprint (`Sprint`), 85 px/s instead of 50 px/s |
-| E | Interact: open the hand coin panel for a nearby Kababayan, or open/close the store table panel near the table (`Interact`) |
-| Esc | Close the open store table panel (`ui_cancel`); otherwise quit with QuickExit |
-| Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while the table panel is open |
+| E | Interact: open the store table panel near the table; else open the recruit hand panel near a Kababayan; else open the purse alone. E also closes an open panel or purse (`Interact`). Ground coins need no key: the player picks them up by walking up to them |
+| Left mouse | Click the shut pouch to open it alone; click the X on the open pouch to shut it; drag coins |
+| R | Reset the table/hand test; in the table panel it also resets the purse and clears dropped coins |
+| Esc | Close the open panel or purse (`ui_cancel`); otherwise quit with QuickExit |
+| Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while a panel or the purse is open |
 
 The player moves in `_PhysicsProcess`. There is no jump yet.
 
@@ -78,6 +80,7 @@ World (Node2D, Script/World.cs)
 │  └─ Name (Label, "Ilog")
 ├─ YSort (Node2D, y_sort_enabled)
 │  ├─ TestPlayer (instance of Scene/test_player.tscn, z_index 1)
+│  ├─ WorldCoins (Script/WorldCoins.cs: dropped ground coins, river splash layer)
 │  └─ TestSubjects (Script/TestSubjects.cs)
 │     ├─ Siga      (StructureTest, built)
 │     ├─ Bantayan  (StructureTest, Kind 1, built)
@@ -100,7 +103,7 @@ World (Node2D, Script/World.cs)
 TestPlayer (CharacterBody2D, Script/PLayerMovement.cs)
 ├─ AnimatedSprite2D (idle / walk)
 ├─ CollisionShape2D (CapsuleShape2D)
-└─ Camera2D (position 0,-26; zoom 4,4; process_callback = Physics; no smoothing)
+└─ Camera2D (position 0,-26; zoom 3,3; process_callback = Physics; no smoothing)
 ```
 
 The camera is a child of the player and is locked to it. Position smoothing is
@@ -119,7 +122,8 @@ made the 4x pixel art shimmer.
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
 | `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
-| `Script/Purse.cs` | Store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. Near the table it draws "E: Pay at the table" in crisp screen text, centered over the world box with a small gold pointer touching the box. E opens the table panel on the right side of the screen (top-down isometric wooden table with the open box on it) and the leather purse on the left edge (9 coins: 1,1,1,5,5,5,10,10,25, total 63); the player is frozen while it is open (`PLayerMovement.Frozen`). Drag a coin from the purse into the box; the mouse speed at release becomes the throw. Drag a box coin back to the purse. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table and purse, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens the same purse and a panel on the right with an open hand (grey sleeve, fingers, thumb, palm) instead of the table; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close; `R` resets the hand. |
+| `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse holds 9 coins (1,1,1,5,5,5,10,10,25, total 63) in a round container (`PouchRadius` 60 around `PouchCenter`; coin centers stay within `PouchRadius - PurseRadius` 45). The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table or a Kababayan (recruit range), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
+| `Script/WorldCoins.cs` | Dropped coins in the world (`YSort/WorldCoins`). Ground coins fall, hop, flip and rest on the ground line (y = 64). Walking up to a coin picks it up for the pouch when the pouch has room: `TryWalkOver(playerX, playerDir)` takes the nearest ground coin within 22 px in front of the walking player, so a coin at the feet stays on the ground; `HasPickupNear(playerX)` reports a coin within 22 px. A coin dropped over the drawn river shape skips three times to the right on the water (each skip lower), then sinks and fades away. Each hit pushes the water springs (rows of springs per depth, like the prime31 2D water model, so the push spreads out as waves), throws up small foam droplets (1 px specks that fall back) and starts a flat ripple ring that spreads out on the surface. River effects draw on a child `RiverFx` at z_index 4 so they show above the dirt and water tiles. `ClearAll` removes dropped coins when the purse resets. |
 | `Script/HandCoins.cs` | Coin physics for the recruit hand (palm space: x = screen x, y = screen y / 0.62). Same rules as the store box coins (slide, coin hits, hop, flip, rest), with the palm ellipse rim (`PalmA` 96, `PalmB` 46 / 0.62) instead of the box walls. Used by `Purse`. |
 
 ### Box coin physics (`StoreTable`)
@@ -144,7 +148,7 @@ speed while dragging (smoothed, `ThrowScale` 0.55, capped at `MaxThrow` 680 floo
 
 A Kababayan is not recruited with a single E press any more. Near one (42 px),
 the HUD hint reads "E: Pay 10 to recruit Kababayan" and the arrow points at the
-target. E opens the purse and a hand panel (`Purse.OpenRecruit`):
+target. The pouch is already open beside the hand. E opens the hand panel (`Purse.OpenRecruit`):
 
 - Panel: "Recruit Kababayan", "Price: 10", the open hand and "In hand: X / 10".
   The palm center is at panel top + 190 px, half-width 96 px, half-height 46 px.
@@ -157,6 +161,38 @@ target. E opens the purse and a hand panel (`Purse.OpenRecruit`):
   job order as before).
 - Overpay shows "Too much". E or Esc closes the panel; coins on the palm go
   back to the purse. `R` resets the hand.
+
+## Purse states and world coins
+
+- The purse is always on the left edge as an abaca (sako) pouch with a banig band. Shut, it is a
+  tied sack that swells with the coins in it; its coins are hidden and cannot be taken. Open,
+  its mouth shows the inside and the coins piled up in the round pouch. Near the table or within
+  recruit range of a Kababayan the pouch opens by itself (the player can still walk). After a
+  coin hops in from a walk-by pickup, it shows its inside for 1.2 s (`PouchPeekTime`), then
+  shuts again when the player is out of range.
+- Open the purse alone by clicking the shut sack or pressing E when no table or Kababayan is in
+  reach (loose purse mode: the pouch shows its inside and the player cannot walk). The X badge
+  at the top right of the open pouch, E or Esc shuts it.
+- Near the table or a Kababayan, E opens that panel and the pouch stays open beside it. E/Esc
+  closes the whole panel; the pouch shuts when the player walks out of range.
+- One rule: the ground keeps a coin, the river loses it, the box and the hand spend it at their
+  exact price.
+  - Box: same as before. Exact price pays and locks the box; "Too much" can be sent back.
+  - Recruit hand: same as before. Exact price pays, the newcomer takes the coins and joins.
+  - Ground: a coin let go over the world becomes a world coin at the mouse point. It drops,
+    hops and rests on the ground line (y = 64). Walking up to a ground coin (within 22 px, in
+    front of the walking player) hops it into the pouch (`WorldCoins.TryWalkOver`); the pouch
+    shows its inside while the coin drops in. A coin at the player's feet stays on the ground.
+    A full pouch (9 coins) takes no more coins: the coin stays on the ground.
+  - River: a coin let go over the drawn river shape goes to the water. It skips three times to
+    the right on the water (lower each time). Each hit pushes the water springs (spring-based ripples, like the prime31 2D water model), throws up foam droplets and a flat ripple ring, then the coin sinks and fades away. It is
+    gone for good (until R in the table panel resets the purse test).
+  - A coin let go over the table or hand panel (not the box or palm) goes back where it came
+    from. A coin let go on the pouch (open mouth or shut sack) goes into the purse.
+- E order: open the table, open the recruit hand, else open the purse.
+  The HUD hint uses the same order: the table's world prompt,
+  "E: Pay 10 to recruit Kababayan", or "E: Open purse".
+- `R` in the table panel resets the 9-coin purse, the table and the hand, and clears dropped coins.
 
 ## Test subjects (NPC sprites and placeholder structure shapes)
 
@@ -297,23 +333,33 @@ the player again.
 the style of Kingdom's water (Noio's "sexy water"):
 
 - Reflection: reads the screen above the waterline, flips it around the surface
-  line, and draws it inside the river rectangle.
+  line (nudged by the waves), lightly tints it toward the water colour, and lets
+  it fade slowly with depth (`reflection_depth`, 48 world px). The river is calm:
+  the bank, grass, player, table and buildings mirror clearly most of the way
+  down the water. `reflectivity` 0.82 keeps the mirror strong.
 - Flow: the river is seen from the side. The top edge is the far bank (land),
   the bottom edge is the near bank. The water flows along world x, left bank to
   right bank: `current_speed` (world px/s, positive = left to right) moves the
-  wave crests, the foam line, the sparkles and the flow streaks downstream.
-  The flow is faster in the middle of the channel and slower near the banks.
+  wave crests, the foam line, the sparkles and the flow dashes downstream.
+  Every flow line uses the same current, so the dashes stay flat (no sideways
+  shear).
 - Waves: three sine layers, all travelling along +x (left to right) at slightly
-  different speeds, added together.
-- Flow streaks: noise squashed along y and moved downstream, so the surface
-  shows long thin lines of lighter water that stretch to the right
-  (`streak_strength`).
+  different speeds, added together. They are gentle (`wave_strength` 1.8,
+  `wave_speed` 0.8) and move the reflection only about half a world pixel, so the
+  mirror stays almost straight. The crests tilt only a little, so the light wave
+  bands run almost along the river.
+- Flow dashes: short light lines on single world-pixel rows that slide downstream.
+  Each row has its own seed, length and speed, and only some rows and cells hold
+  a dash (`streak_strength`). They are sparse and fade in near the surface, so the
+  water reads as moving without looking like noise.
 - Perspective: wavelength and wave height grow with depth (`persp`), so rows near
   the bottom roll longer and taller.
-- Pixel look: every sample is rounded to whole world pixels, so the 4x zoom keeps
-  hard pixel steps. No textures are used; all waves are math.
-- Colour: shallow to deep water colour, bright crest lines, rolling sparkles, and
-  a breathing foam line on the surface.
+- Pixel look: every sample is rounded to whole world pixels, so the camera zoom
+  keeps hard pixel steps. No textures are used; all waves are math.
+- Colour: green-teal water palette (shallow `0.18, 0.47, 0.43`, deep
+  `0.05, 0.21, 0.21`, less blue than before; each step uses the square root of
+  depth), soft wave bands, sparse glints on the crests, and a breathing foam line
+  on the surface.
 
 Node: `World/Ilog` (Polygon2D, z_index 3, `Script/Ilog.cs`). Material:
 `ShaderMaterial_ilog`. Its position, scale and polygon are free: the style
@@ -327,9 +373,11 @@ The river can be moved, scaled or reshaped without deforming the look:
 - `Script/Ilog.cs` (tool script) sets `surface_y` to the top edge of the drawn
   shape. The reflection line and the foam line always sit on the top edge, in
   the editor and in the game.
-- `depth_range` is a style constant (100 world px), not the height of the river.
-  Rows deeper than 100 world px keep the bottom look, so a deeper river only adds
+- `depth_range` is a style constant (44 world px), not the height of the river.
+  Rows deeper than 44 world px keep the bottom look, so a deeper river only adds
   more water below. A shallower river shows only the top rows of the default look.
+  The visible river strip at the bottom of the screen is about 24 to 42 world px
+  tall, so it shows the full range from shallow to deep.
 - Pixel size and screen mapping follow the camera zoom and window size by
   themselves. No uniform needs to match the camera.
 - Copy the node to make more rivers or pools at any height. They line up
@@ -340,14 +388,15 @@ The river can be moved, scaled or reshaped without deforming the look:
 | Uniform | Value | Meaning |
 |---|---|---|
 | surface_y | (auto) | World y of the water surface; set by `Script/Ilog.cs` |
-| depth_range | 100 | World px depth of the perspective and colour fade (style) |
+| depth_range | 44 | World px depth of the perspective and colour fade (style) |
+| reflection_depth | 48 | World px below the surface where the bank reflection fades out |
 | pixel_size | 1 | One drawn block in world px |
-| wave_strength | 3 | Wave displacement in world px at the bottom |
-| wave_speed | 1 | Wave speed multiplier |
-| current_speed | 10 | Downstream speed, world px/s (positive = left to right) |
-| streak_strength | 0.7 | Strength of the long flow streaks along the current |
-| reflectivity | 0.62 | How much of the flipped scene shows vs. water colour |
-| sparkle_strength | 0.9 | Glint strength |
+| wave_strength | 1.8 | Wave displacement in world px at the bottom |
+| wave_speed | 0.8 | Wave speed multiplier |
+| current_speed | 8 | Downstream speed, world px/s (positive = left to right) |
+| streak_strength | 0.45 | Strength of the flow dashes along the current |
+| reflectivity | 0.82 | How much of the flipped scene shows vs. water colour |
+| sparkle_strength | 0.5 | Glint strength |
 | shallow_color / deep_color / foam_color | colours | Water palette |
 
 Only things drawn before the water appear in the reflection: the river has
@@ -360,6 +409,7 @@ screen repeat the top screen row.
 
 In `project.godot`:
 
+- `display/window/size/mode=3` — the game opens fullscreen (borderless, desktop size) in its own window. `viewport_width=1536` and `viewport_height=864` are the base window size. Because the game starts in fullscreen, the Godot 4.8 editor does not embed the run scene in its panel ("Game embedding not available when the game starts in fullscreen"); the run scene opens on its own screen. Do not set `display/window/size/mode` to windowed, or the game goes back into the editor panel.
 - `rendering/textures/canvas_textures/default_texture_filter=0` — Nearest (pixel art).
 - `rendering/2d/snap/snap_2d_transforms_to_pixel=true` — rounds drawn nodes to whole pixels.
 - `physics/common/physics_interpolation=true` — smooth motion between physics ticks.

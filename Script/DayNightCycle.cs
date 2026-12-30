@@ -22,8 +22,10 @@ using System.Collections.Generic;
 //   tint as the world, the camera centre, the ground line, and `hit_count` /
 //   `hit_data` with the top edges of the player, the NPCs and the store table,
 //   so rain also splashes on their bodies.
-// - Rain darkens the whole scene through the same tint (overcast sky), so the
-//   world, the river reflection, the sky and the rain always match.
+// - Rain changes the whole scene through the same tint, so the world, the river
+//   reflection, the sky and the rain always match: by day it darkens (overcast
+//   sky); at night the darkening is eased to a slight lift of the night tint
+//   (more red and green), so characters stay readable and the night mood stays.
 // - River shader (World/Ilog): gets the same `rain` and `rain_time`, so rain
 //   drops draw small ripple rings on the water in the water shader's style. The
 //   rings are part of the water colour, so the engine's CanvasModulate tints
@@ -105,8 +107,26 @@ public partial class DayNightCycle : CanvasModulate
     // sunrise and sunset, blue-grey at night, grey in rain).
     private static readonly Color CloudBase = new Color(0.96f, 0.97f, 0.99f);
 
-    // Rain darkens and cools the whole scene through the same tint (overcast sky).
+    // Rain darkens and cools the whole scene through the same tint (overcast sky) by day.
     private static readonly Color RainDarken = new Color(0.80f, 0.84f, 0.90f);
+
+    // Rain factor at night: instead of darkening the already dark night tint (which turned
+    // the player and NPCs into near-silhouettes), it lifts red and green a little and keeps
+    // blue, so heavy rain at night is only slightly brighter than a clear night and stays blue.
+    private static readonly Color RainNight = new Color(1.15f, 1.10f, 0.97f);
+
+    // How much the rain factor follows RainNight instead of RainDarken, over one day:
+    // 1 = full night factor, 0 = day factor.
+    private static readonly (float Time, float Amount)[] NightRainKeys =
+    {
+        (0.00f, 1.00f), // midnight
+        (0.20f, 0.80f), // late night
+        (0.26f, 0.00f), // sunrise
+        (0.72f, 0.00f), // sunset
+        (0.80f, 0.35f), // dusk: only a small lift
+        (0.88f, 1.00f), // night
+        (1.00f, 1.00f), // midnight
+    };
 
     // Rain hit surfaces (shader hit_data[16]): x0, x1, top world y, seed.
     private const int MaxRainHits = 16;
@@ -248,10 +268,29 @@ public partial class DayNightCycle : CanvasModulate
         return StarKeys[^1].Amount;
     }
 
+    // Nightness of the rain factor for a time of day in [0, 1): 0 = day, 1 = full night.
+    public static float NightnessAt(float time)
+    {
+        float t = Mathf.PosMod(time, 1f);
+        for (int i = 0; i < NightRainKeys.Length - 1; i++)
+        {
+            if (t >= NightRainKeys[i].Time && t <= NightRainKeys[i + 1].Time)
+            {
+                float span = NightRainKeys[i + 1].Time - NightRainKeys[i].Time;
+                float f = span > 0f ? Mathf.SmoothStep(0f, 1f, (t - NightRainKeys[i].Time) / span) : 1f;
+                return Mathf.Lerp(NightRainKeys[i].Amount, NightRainKeys[i + 1].Amount, f);
+            }
+        }
+        return NightRainKeys[^1].Amount;
+    }
+
     private void ApplyTint()
     {
-        // Day/night colour x rain darkening: the one tint everything uses.
-        Color rainDark = Colors.White.Lerp(RainDarken, RainAmount);
+        // Day/night colour x rain factor: the one tint everything uses.
+        // Nightness comes from NightRainKeys: 1 at night, 0.8 in late night, 0.35 at dusk,
+        // 0 from sunrise to sunset.
+        float nightness = NightnessAt(TimeOfDay);
+        Color rainDark = Colors.White.Lerp(RainDarken.Lerp(RainNight, nightness), RainAmount);
         Color tint = TintAt(TimeOfDay) * rainDark;
         tint.A = 1f;
         this.Color = tint; // world canvas

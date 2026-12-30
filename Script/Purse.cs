@@ -29,7 +29,7 @@ public partial class Purse : Control
     [Export] public NodePath CoinsPath { get; set; } = new NodePath("../../YSort/WorldCoins");
 
     private const int PurseCapacity = 9; // most coins the purse can hold
-    private const float PurseRadius = 15f; // purse coin radius, screen px
+    private const float PurseRadius = 11f; // coin radius inside the pouch (physics and drawing), screen px
     private const float PouchRadius = 60f; // inside of the open pouch: a circle (screen px) that holds the coins
     private const float PouchOuterR = 86f; // outer cloth of the open pouch, screen px
     private const float PouchMouthR = 62f; // drawn opening (mouth) of the open pouch, screen px
@@ -48,7 +48,7 @@ public partial class Purse : Control
     private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
     private const int SpinCell = 12; // source cell size, px
     private const int SpinFrames = 8;
-    private const float CoinSpriteSize = 42f; // on-screen cell size for a purse coin, px
+    private const float CoinCellPerPx = 2.8f; // sprite cell size per px of coin radius (pouch coin: 11 px -> 30.8 px cell)
 
     private sealed class PurseCoin
     {
@@ -812,7 +812,7 @@ public partial class Purse : Control
             int row = value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
             int frame = Mathf.Wrap(Mathf.FloorToInt(flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
             Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
-            float cell = CoinSpriteSize * (r / PurseRadius);
+            float cell = CoinCellPerPx * r;
             Rect2 dst = new Rect2(p - new Vector2(cell * 0.5f, cell * 0.5f), cell, cell);
             DrawTextureRectRegion(coinSheet, dst, src);
         }
@@ -862,7 +862,7 @@ public partial class Purse : Control
             int row = c.Value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
             int frame = Mathf.Wrap(Mathf.FloorToInt(c.Flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
             Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
-            float cell = CoinSpriteSize * (StoreTable.CoinR / PurseRadius);
+            float cell = CoinCellPerPx * StoreTable.CoinR;
             // Same plane transform as the floor: tilt by the floor x axis, then squash by IsoFlat.
             DrawSetTransform(p, StoreTable.IsoAngle, new Vector2(1f, StoreTable.IsoFlat));
             DrawTextureRectRegion(coinSheet, new Rect2(-cell * 0.5f, -cell * 0.5f, cell, cell), src);
@@ -1301,7 +1301,7 @@ public partial class Purse : Control
             int row = c.Value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
             int frame = Mathf.Wrap(Mathf.FloorToInt(c.Flip / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
             Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
-            float cell = CoinSpriteSize * (r / PurseRadius);
+            float cell = CoinCellPerPx * r;
             // Same plane transform as the palm: squash y by Squash.
             DrawSetTransform(p, 0f, new Vector2(1f, HandCoins.Squash));
             DrawTextureRectRegion(coinSheet, new Rect2(-cell * 0.5f, -cell * 0.5f, cell, cell), src);

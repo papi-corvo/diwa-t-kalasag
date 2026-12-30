@@ -39,7 +39,8 @@ public partial class WorldCoins : Node2D
 
     // Pixel coin sprite sheet: 4 rows (1, 5, 10, 25) x 8 spin frames, 12x12 px cells.
     private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
-    private const int SpinCell = 12;
+    private const int SpinCell = 12; // source cell size, px (the coin art inside it is 8 x 9 px)
+    private const float CoinSize = 8f; // drawn world px of a cell (scaled-down coin sprite for ground and river coins)
     private const int SpinFrames = 8;
     private const float SpinSpeed = 16f; // rad/s while the coin falls and bounces
 
@@ -409,7 +410,7 @@ public partial class WorldCoins : Node2D
         int row = value switch { 1 => 0, 5 => 1, 10 => 2, _ => 3 };
         int frame = Mathf.Wrap(Mathf.FloorToInt(angle / Mathf.Tau * SpinFrames + 0.5f), 0, SpinFrames);
         Rect2 src = new Rect2(frame * SpinCell, row * SpinCell, SpinCell, SpinCell);
-        Rect2 dst = new Rect2(center - new Vector2(SpinCell * 0.5f, SpinCell * 0.5f), SpinCell, SpinCell);
+        Rect2 dst = new Rect2(center - new Vector2(CoinSize * 0.5f, CoinSize * 0.5f), CoinSize, CoinSize);
         target.DrawTextureRectRegion(coinSheet, dst, src, new Color(1f, 1f, 1f, alpha));
     }
 

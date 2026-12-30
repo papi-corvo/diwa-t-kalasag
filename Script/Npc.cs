@@ -16,9 +16,9 @@ public partial class Npc : Node2D
 
     private const float WalkSpeed = 20f; // px/s for job walks
     private const float PatrolSpeed = 14f; // px/s for Kababayan pacing
-    private const float NaturalSpeed = 9f; // px/s the 4-frame walk covers at SpeedScale 1 (about 8 px stride per 0.889 s cycle)
+    private const float NaturalSpeed = 5.25f; // px/s the 6-frame walk covers at SpeedScale 1 (7 px stride per 1.333 s cycle)
     private const float SpeedScaleMin = 0.6f; // slowest playback while the walk glides to a stop
-    private const float SpeedScaleMax = 2.2f; // fastest playback at full WalkSpeed
+    private const float SpeedScaleMax = 4.2f; // fastest playback (22 px/s of stride, above WalkSpeed)
     private const float PatrolRange = 12f; // farthest patrol point from home
     private const float PatrolStepMin = 6f; // shortest patrol leg
     private const float PatrolPauseMin = 1.2f; // seconds a Kababayan stands at each patrol end
@@ -123,7 +123,7 @@ public partial class Npc : Node2D
             ? (patrolDir < 0f ? GuardPostLeftX : GuardPostRightX)
             : homeX + patrolDir * (float)GD.RandRange(PatrolStepMin, PatrolRange);
         patrolWait = (float)GD.RandRange(0.2f, 1.4f);
-        sprite.SetFrameAndProgress(GD.RandRange(0, 3), 0f);
+        sprite.SetFrameAndProgress(GD.RandRange(0, sprite.SpriteFrames.GetFrameCount(sprite.Animation) - 1), 0f);
     }
 
     public void StartJob(NpcRole role, Structure jobTarget)
@@ -459,9 +459,10 @@ public partial class Npc : Node2D
         }
         sprite.Position = new Vector2(0f, bob);
 
-        // Old frames 2 and 4 (index 1 and 3) of both animations dip the body, so the
-        // carried crop and the tool ride 1 px lower there and stay in the hand.
-        bool dip = sprite.Frame % 2 == 1;
+        // Short frames: idle frames 2 and 4 (index 1 and 3), walk frames 2 and 5 (index 1 and 4).
+        // The carried crop and the tool ride 1 px lower there and stay in the hand.
+        int frame = sprite.Frame;
+        bool dip = currentAnim == "walk" ? frame == 1 || frame == 4 : frame % 2 == 1;
         float ride = bob + (dip ? 1f : 0f);
         float flip = facing < 0 ? -1f : 1f;
         carry.Position = new Vector2(0f, ride);

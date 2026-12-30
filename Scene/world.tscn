@@ -1329,6 +1329,13 @@ shader_parameter/ripple_size = Vector2(28, 3)
 shader_parameter/current_speed = 8.0
 shader_parameter/anim_fps = 60.0
 shader_parameter/calm_band = 24.0
+shader_parameter/river_depth = 113.999985
+shader_parameter/speed_far = 0.35
+shader_parameter/speed_near = 1.8
+shader_parameter/size_far = 0.7
+shader_parameter/size_near = 1.45
+shader_parameter/flat_far = 0.24
+shader_parameter/flat_near = 0.45
 shader_parameter/glint_amount = 0.35
 
 [node name="World" type="Node2D" unique_id=1983923238 node_paths=PackedStringArray("FPS")]

@@ -7,7 +7,7 @@ shader_type canvas_item;
 // 1. Displacement: the mirror is pushed by smooth noise on wide, flat rows
 //    (ripple_size) that scroll with the water clock, stepped at anim_fps for a
 //    hand-animated feel. The push grows over calm_band px near the far bank.
-// 2. Splash rings: flat ellipses that spread and fade (data from the script).
+// 2. Splash rings: thin ellipses that spread and fade (data from the script).
 // 3. Mirror: the scene above the far bank is mirrored around the surface line,
 //    pushed by the displacement, and sampled at once per whole world pixel.
 // 4. Water body: murky colour mixed with the mirror; the mirror fades with
@@ -255,6 +255,9 @@ void fragment() {
 	//    perspective of its own depth: small and very flat near the far bank
 	//    (lying on the far water), bigger and rounder near the bottom.
 	//    `d` is the depth, `wx` the world x of the ring centre.
+	//    One thin line only (same size, flatness and band as the first version,
+	//    which looked right); the fade holds full strength for the first 35% of
+	//    the 1.4 s life, then fades out.
 	float ring = 0.0;
 	for (int i = 0; i < splash_count; i++) {
 		vec3 s = splash_data[i];
@@ -264,9 +267,10 @@ void fragment() {
 		vec2 rd = vec2(wx - s.x, (d - s.y) / rflat);
 		float r = (4.0 + s.z * 30.0) * rscl;
 		float band = 1.0 - step(1.5, abs(length(rd) - r));
-		ring = max(ring, band * clamp(1.0 - s.z / 1.4, 0.0, 1.0));
+		float fade = 1.0 - smoothstep(0.35, 1.0, clamp(s.z / 1.4, 0.0, 1.0));
+		ring = max(ring, band * fade);
 	}
-	offset.y += ring * 2.0;
+	offset.y += ring * 2.4;
 
 	// Rain ripples (the project's rain layer) push the mirror too.
 	float rscl = mix(0.75, 1.3, persp);
@@ -331,7 +335,9 @@ void fragment() {
 	float glint_fade = mix(1.0, 0.65, k);      // stay visible deep in the river
 	float glint = step(glint_cut, g) * step(glint_gate, hash21(vec2(gz, 9.0))) * grow * glint_fade;
 	col = mix(col, edge_color, glint * glint_amount);
-	col = mix(col, edge_color, ring * 0.55);
+	// Splash ring: the thin line now mixes to the brighter foam colour (was
+	// edge_color at 0.55) so the thin arc reads in daylight.
+	col = mix(col, foam_color.rgb, clamp(ring, 0.0, 1.0) * 0.70);
 
 	// Rain ripples: thin pixel rings and impact dots in the foam colour.
 	col = mix(col, foam_color.rgb, ripple.x * ripple_strength);

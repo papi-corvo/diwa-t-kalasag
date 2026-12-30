@@ -1,6 +1,6 @@
 # Diwa't Kalasag — Project Notes
 
-Last updated: 2026-12-25
+Last updated: 2026-12-30
 
 ## What the game is
 
@@ -39,6 +39,17 @@ Setting rules:
 | R | Reset the table/hand test; in the table panel it also resets the purse and clears dropped coins |
 | Esc | Close the open panel or purse (`ui_cancel`); otherwise quit with QuickExit |
 | Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while a panel or the purse is open |
+| 1 | Debug: hold Sunrise (0.27) |
+| 2 | Debug: hold Morning (0.36) |
+| 3 | Debug: hold Noon (0.50) |
+| 4 | Debug: hold Afternoon (0.64) |
+| 5 | Debug: hold Sunset (0.73) |
+| 6 | Debug: hold Dusk (0.80) |
+| 7 | Debug: hold Night (0.90) |
+| 8 | Debug: hold Midnight (0.00) |
+| 0 | Debug: run the day/night cycle again (240 s day) |
+| T | Debug: cycle the rain Off → Light → Heavy → Off |
+| H | Debug: show or hide the day/night and rain panel |
 
 The player moves in `_PhysicsProcess`. There is no jump yet.
 
@@ -65,6 +76,10 @@ halting on the same frame.
 
 ```
 World (Node2D, Script/World.cs)
+├─ Sky (CanvasLayer, layer -2)
+│  └─ Stars (ColorRect, Shaders/sky_stars.gdshader: sky gradient, stars, test sun/moon, test clouds)
+├─ Weather (CanvasLayer, layer 1)
+│  └─ Rain (ColorRect, Shaders/rain.gdshader: rain streaks, ground and body splashes)
 ├─ Background (Node2D, visible = false)
 │  ├─ ParallaxLayer  (Parallax2D) → Sprite2D
 │  ├─ ParallaxLayer2 (Parallax2D) → Sprite2D
@@ -89,12 +104,13 @@ World (Node2D, Script/World.cs)
 │     ├─ Bakod     (StructureTest, Kind 4, blueprint)
 │     ├─ Kababayan1..4 (NpcTest, Kababayan)
 │     └─ Guardia1 (NpcTest, Guardia, patrols both sides: x 64..564)
-└─ HUD (CanvasLayer)
+└─ HUD (CanvasLayer, layer 2)
    ├─ FPS  (Label, top-left, "FPS: 60")
    ├─ Info (Label, under FPS, "Ani: N")
    ├─ Hint (Label, bottom-left, "E: recruit Kababayan")
    ├─ Labels (Control, Script/WorldLabels.cs: place names, NPC role names, "!")
-   └─ Purse (Control, Script/Purse.cs: store table prompt, panel, purse — drawn over Labels)
+   ├─ Debug (Control, Script/DebugControls.cs: day/night + rain test panel and keys; drawn under the purse panels)
+   └─ Purse (Control, Script/Purse.cs: store table prompt, panel, purse — drawn over Labels and Debug)
 ```
 
 ### Player — `Scene/test_player.tscn`
@@ -117,10 +133,12 @@ made the 4x pixel art shimmer.
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. `Frozen = true` while the HUD table panel is open: no walking, and Esc does not quit. |
 | `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
+| `Script/DayNightCycle.cs` | Day/night tint on `World/DayNight` (CanvasModulate) over a 240 s day (4 min, `DayLengthSeconds`; was 60 s), plus the weather: sets the tint on the world canvas, the river `ambient_tint`, the Background layers, the viewport clear colour, the Sky layer (`sky_color`, `sky_top_color`, `cloud_color`, `time_of_day`, `star_amount`) and the Rain layer (`rain`, `tint`, `hit_count`/`hit_data` for rain splashes on the player, NPCs and store table). Rain eases in and out and darkens the same tint. `SetTimeOfDay(t)`, `SetRain(amount)`, `TintAt(t)`, `SkyAt(t)`, `StarsAt(t)`. |
+| `Script/DebugControls.cs` | Debug keys on `HUD/Debug` for the day/night and rain test: 1–8 jump to a time of day and hold it, 0 runs the cycle again, T cycles the rain Off → Light → Heavy, H shows or hides the panel. The panel is drawn top right in screen pixels and ignores the mouse. |
 | `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px (`RecruitTarget`, the arrow follows it), gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint` ("E: Pay 10 to recruit Kababayan", hidden while the purse panel is open). Recruiting goes through the hand coin panel: `Purse.OpenRecruit` opens it, and `Recruit(npc)` runs after the price is paid (`RecruitPrice` 10). Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing. |
 | `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod, Guardia). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Guardia patrols the whole village: from 64 (left of Siga) to 564 (right of Bakod) at 16 px/s and pauses 0.5–1.1 s at each end. Shapes, tools (and the Guardia rifle) and shadow are set in code. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
-| `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. |
+| `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. Owns the river splash rings (`Splash(x, depth)`, called by `Script/WorldCoins.cs` only) and the night light columns (`WaterLight` nodes in group "water_lights"). |
 | `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
 | `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse holds 9 coins (1,1,1,5,5,5,10,10,25, total 63) in a round container (`PouchRadius` 60 around `PouchCenter`; coin centers stay within `PouchRadius - PurseRadius` 45). The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table or a Kababayan (recruit range), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
 | `Script/WorldCoins.cs` | Dropped coins in the world (`YSort/WorldCoins`). Ground coins fall, hop, flip and rest on the ground line (y = 64). Walking up to a coin picks it up for the pouch when the pouch has room: `TryWalkOver(playerX, playerDir)` takes the nearest ground coin within 22 px in front of the walking player, so a coin at the feet stays on the ground; `HasPickupNear(playerX)` reports a coin within 22 px. A coin dropped over the drawn river shape skips three times to the right on the water (each skip lower), then sinks and fades away. Each hit pushes the water springs (rows of springs per depth, like the prime31 2D water model, so the push spreads out as waves), throws up small foam droplets (1 px specks that fall back) and starts a flat ripple ring that spreads out on the surface. River effects draw on a child `RiverFx` at z_index 4 so they show above the dirt and water tiles. `ClearAll` removes dropped coins when the purse resets. |
@@ -205,15 +223,16 @@ label until their art is ready. The prefabs are:
 ### NPC animations
 
 All NPCs use the grey-shirt man sheet `Assets/From_Aseprite/animations-Sheet.png`
-(128x64, 4 columns x 2 rows, 32x32 cells). The `AnimatedSprite2D` in
-`NpcTest.tscn` has two 4-frame looping animations, timed as authored in
-`animations.aseprite`: `idle` at 3 fps (loop 1.33 s) and `walk` at 4.5 fps
-(loop 0.889 s):
+(192x96, 6 columns x 3 rows, 32x32 cells). The `AnimatedSprite2D` in
+`NpcTest.tscn` has two looping animations: `idle` at 3 fps (4 frames, loop
+1.33 s) and `walk` at 4.5 fps (6 frames, loop 1.333 s):
 
-| Animation | Sheet row | Frames (9x25 regions, x at 12 / 44 / 76 / 108) |
+| Animation | Sheet row | Frames (9x25 regions, x at 12 + 32 per column) |
 |---|---|---|
-| `idle` | top, y 4 | 4 frames, body bobs 1 px |
-| `walk` | bottom, y 36 for frames 1 and 3, y 35 for frames 2 and 4 | 4 frames: stride left, pass, stride right, pass |
+| `idle` | top, y 4 | 4 frames (columns 1 to 4), body bobs 1 px |
+| `walk` | bottom, y 68 | 6 frames (all columns): stride, pass, stride, wide step, wide step, close |
+
+The second row (y 32) holds the old 4-frame walk and is not used.
 
 Every frame is cut 9x25 with the feet on the bottom row. The sprite has
 `centered = false` and `offset = (-4, -25)`, so the feet sit on the node origin
@@ -238,15 +257,16 @@ Work motion: `sprite.Position.Y` dips 1 px for the first 35% of each beat
 while the NPC works (`WorkDip`) — every 0.24 s for the Manggagawa hammer
 (`WorkBeatBuild`) and every 0.45 s for the Magsasaka hoe (`WorkBeatFarm`).
 The carry box and the tool ride the same dip. While walking they sit 1 px
-lower on the short frames (old sheet frames 2 and 4) so they stay in the
-hand.
+lower on the short frames (walk frames 2 and 5) so they stay in the hand.
 
-Walk speed and playback are tied together (`NaturalSpeed` = 9 px/s):
-`SpeedScale = clamp(speed / 9, 0.6, 2.2)` while walking, and 1 while standing.
-At `WalkSpeed` 20 px/s the walk plays at 2.2x (about 10 fps, 0.4 s per cycle);
-at `PatrolSpeed` 14 px/s it plays at 1.56x (7 fps). This keeps the feet from
-sliding, because the old 4-frame walk only covers about 8 px of stride per
-cycle (9 px/s at its authored 4.5 fps). Each NPC starts on a random idle
+Walk speed and playback are tied together (`NaturalSpeed` = 5.25 px/s):
+`SpeedScale = clamp(speed / 5.25, 0.6, 4.2)` while walking, and 1 while standing.
+The walk covers 7 px of stride per 1.333 s cycle at its authored 4.5 fps
+(5.25 px/s), so the feet stay on the ground at every walk speed in the game:
+`PatrolSpeed` 14 px/s plays at 2.67x (12 fps, 0.5 s per cycle), `GuardSpeed`
+16 px/s at 3.05x (13.7 fps, 0.44 s per cycle) and `WalkSpeed` 20 px/s at 3.8x
+(17.1 fps, 0.35 s per cycle). The 4.2 cap is 22 px/s, just above `WalkSpeed`.
+Each NPC starts on a random idle
 frame, a random patrol direction and a random first pause, so four Kababayan
 do not breathe or pace in sync. A Kababayan picks a random 6–12 px spot on the
 other side of home at each patrol end.
@@ -327,47 +347,130 @@ so a solid structure would block the path to the camp. Collision is enabled
 only when a place is built. Change `Structure.cs` if structures should block
 the player again.
 
-## Water shader — Ilog (test river)
+## Water shader — Ilog (river)
 
-`Shaders/ilog_water.gdshader` (canvas_item) draws the pixelated river water in
-the style of Kingdom's water (Noio's "sexy water"):
+`Shaders/ilog_water.gdshader` (canvas_item) draws the pixel river water,
+ported from the Kingdom water demo in `docs/kingdom_water_project/`
+(`water/kingdom_water.gdshader`) into this project's world-space river node.
+The river is a `Polygon2D` stretched on x and y, so the demo's screen-space
+code was adapted: depth is `d = wp.y - surface_y` in world px, and the
+reflected world point is converted to screen UV with the actual x and y
+screen-to-world steps (`dFdx` / `dFdy` of `world_pos`).
 
-- Reflection: reads the screen above the waterline, flips it around the surface
-  line (nudged by the waves), lightly tints it toward the water colour, and lets
-  it fade slowly with depth (`reflection_depth`, 48 world px). The river is calm:
-  the bank, grass, player, table and buildings mirror clearly most of the way
-  down the water. `reflectivity` 0.82 keeps the mirror strong.
-- Flow: the river is seen from the side. The top edge is the far bank (land),
-  the bottom edge is the near bank. The water flows along world x, left bank to
-  right bank: `current_speed` (world px/s, positive = left to right) moves the
-  wave crests, the foam line, the sparkles and the flow dashes downstream.
-  Every flow line uses the same current, so the dashes stay flat (no sideways
-  shear).
-- Waves: three sine layers, all travelling downstream (+x, left to right) at
-  the current speed x 0.95, 1.20 and 1.45, added together. Each layer is a rigid
-  slide (phase depends on x - speed * t only), so fronts never shear, and the
-  beats between layers also run downstream: no wave line creeps or looks like
-  it moves against the current. They are gentle (`wave_strength` 1.8,
-  `wave_speed` 0.8) and move the reflection only about half a world pixel, so the
-  mirror stays almost straight. All crests lean downstream (to the right): lower
-  rows sit ahead of higher rows, so the wave lines lean with the current and never
-  cross like an X.
-- Wave bands: a soft light band on each crest and a faint darker trough just
-  ahead of it, both moving downstream with the waves.
-- Flow dashes: short light lines on single world-pixel rows that slide downstream.
-  Each row has its own seed, length and speed, and only some rows and cells hold
-  a dash (`streak_strength`). Each dash has its own brightness. They are sparse
-  and fade in near the surface, so the water reads as moving without looking
-  like noise.
-- Perspective: wavelength and wave height grow with depth (`persp`), so rows near
-  the bottom roll longer and taller.
-- Pixel look: every sample is rounded to whole world pixels, so the camera zoom
-  keeps hard pixel steps. No textures are used; all waves are math.
-- Colour: green-teal water palette (shallow `0.18, 0.47, 0.43`, deep
-  `0.05, 0.21, 0.21`, less blue than before; each step uses the square root of
-  depth), soft wave bands, sparse glints on the crests, and a breathing foam line
-  on the surface.
-
+- Clock: `t = floor(flow_time * anim_fps) / anim_fps`. `anim_fps` is 60
+  (smooth every frame). The demo used 10 for a hand-animated step look, but
+  at 60 fps it held every water frame for 6 display frames and felt laggy.
+  Lower it (e.g. 10) to get the stepped look back.
+- Mirror push (demo step 1): smooth value noise on wide, flat cells
+  (`ripple_size` 28 x 3 world px) drifts downstream (left to right, +x) with
+  the current: `drift = t * current_speed` (`current_speed` 8 px/s), `p =
+  vec2((wx - drift) / 28, row / 3)`. The demo scrolled the rows down; on this
+  river that read as flowing the wrong way, so the drift is along +x now.
+  Two noise samples (`p` and `p + vec2(58.3, 31.7 + t * 0.4)`, the second
+  slides slowly so the wobble changes in place) give the push `n * amplitude(5, 3) *
+  gust * vec2(mix(0.3, 1.0, grow), grow)`; `gust = mix(0.35, 1.5, wind)` with
+  `wind` 0.3, `grow = smoothstep(0, calm_band, d)` with `calm_band` 24 px,
+  and the push is rounded to whole world px.
+- Splash rings (demo step 2): `splash_count` / `splash_data[8]` (x, depth,
+  age). Each ring is a flat ellipse: `r = 4 + age * 30`, band `1 - step(1.5,
+  abs(len(vec2(wx - x, (d - y) * 4)) - r))`, fading over 1.4 s; it also pushes
+  the mirror down by 2 px. Count is 0 until a script sends splashes.
+- Mirror (demo step 3): the scene `d` px above the far bank is sampled
+  (squashed by `reflection_stretch`, 1 = true mirror), pushed by the offset
+  and clamped above the surface. Sampled at once per world pixel.
+- Body (demo step 4): `body = mix(water_color, deep_color, k)` with
+  `k = clamp(d / fade_depth)`; mirror amount `reflectivity * (1 - deep_fade *
+  k)`, faded near the top of the screen. Demo values: `water_color` (0.23,
+  0.33, 0.33), `deep_color` (0.08, 0.13, 0.17), `edge_color` (0.62, 0.74,
+  0.70), `reflectivity` 0.55, `deep_fade` 0.6, `fade_depth` 90 px.
+- Light columns (demo step 5a): `light_count` / `light_data[16]` (x, height
+  above the waterline, strength, half width) and `light_tint[16]` draw
+  broken vertical glow streaks under torches or fires; the row jitter is
+  `round((noise - 0.5) * 8 * gust)`. Count is 0 until a script sends lights.
+- Glints (demo step 5b): short horizontal dashes on some rows, drifting
+  downstream (+x; the demo had them drifting left, base 14.3 px/s before the
+  perspective speed scale): `gz = floor(zplane)` (the plane row, so dashes are
+  thin near the far bank and taller near the bottom),
+  `g = vnoise(vec2((wx - t * 14.3 * spd + hash(gz, 3) * 550) / (11 * scl), gz * 0.73))`.
+  More lines toward the bottom so the faster lower flow shows:
+  `glint_gate = mix(0.82, 0.56, persp)` (share of rows with glints),
+  `glint_cut = mix(0.80, 0.73, persp)` (noise cut, longer dashes),
+  `glint_fade = mix(1.0, 0.65, k)` (stays visible to the near bank),
+  `glint = step(glint_cut, g) * step(glint_gate, hash(gz, 9)) * grow * glint_fade`,
+  mixed to `edge_color` by `glint_amount` 0.35. Splash rings mix to
+  `edge_color` at 0.55. With this, glint rows appear from depth 8 to 106 world
+  px (13 row groups; before the change the deepest was 76). Glint pixels per
+  depth quarter: 795 / 393 / 1563 / 3183 (2-30 / 30-58 / 58-86 / 86-112 px).
+- Perspective and river parallax (shader group `perspective`, `Ilog.cs` sets
+  `river_depth` = bottom edge y - top edge y = 114 world px): the water is
+  treated as a flat plane that comes toward the viewer. `depth_p = d /
+  river_depth` (0 at the far bank, 1 at the near bank), `persp = smoothstep(0,
+  1, depth_p)`, then:
+  - flow speed `spd = mix(speed_far 0.35, speed_near 1.8, persp)`: the ripple
+    push drift (`current_speed`), glint drift, light-column break drift and the
+    rain-ring growth all use it, so the lower rows of the river move faster than
+    the upper rows;
+  - feature size `scl = mix(size_far 0.7, size_near 1.45, persp)`: ripple
+    cells, glint dashes and coin splash rings get bigger toward the bottom;
+  - plane depth `zplane = river_depth * sqrt(depth_p)`: grows fast near the far
+    bank (thin, compressed rows) and slow near the near bank (tall rows), so
+    flat lines and glints lie down on the water instead of looking like
+    screen-space stripes;
+  - ring flatness `flat = mix(flat_far 0.24, flat_near 0.45, persp)`: the coin
+    splash ring and rain rings are flat ellipses near the far bank (y radius =
+    x radius x flat) and rounder near the bottom; each coin ring uses the
+    perspective of its own depth. The mirror push grows from 0.75 to 1.3 x
+    toward the bottom.
+  - Parallax check (measured, frozen clock, glint layer only, camera still, 0.5 s
+    steps): depth 8-11 px -> 9 screen px (3 world px), depth 24 -> 12 (4), depth
+    37 -> 15 (5), depth 55 -> 21-24 (7-8), depth 76 -> 30 (10). Expected from
+    the formula: 8.0, 11.1, 15.3, 22.3, 30.6 screen px. Matches 0.71-1.00.
+    After the denser glints (4-30 / 30-58 / 58-86 / 86-112 px bands, 0.5 s
+    steps): 9 / 21 / 30 / 36 screen px (3 / 7 / 10 / 12 world px), expected
+    9.4 / 17.8 / 29.1 / 37.1 screen px, matches 0.86-0.97.
+- Waterline (demo step 6): the first world px row under the far bank mixes
+  to `edge_color` at 0.6; the second row is darkened to 0.75.
+- Day/night: the project tint comes from the engine's CanvasModulate, not
+  from the demo's `unshaded` + `ambient`. The mirror sample is divided by
+  `ambient_tint` (set by `Script/DayNightCycle.cs`) because the screen is
+  already tinted, so the result is land x tint.
+- Rain ripples (kept from the project, `Shaders/rain.gdshader` +
+  `Script/DayNightCycle.cs`): `rain` (0..1) and `rain_time` draw many small
+  drops on the water. Spots on a world grid of 19x12 px each run their own
+  ring cycle: a 1 px impact dot, then a 1 px outer ring (flat ellipse,
+  height 0.30 of width) and an inner ring born later and softer. The rings
+  spread fast then slow and fade out; they grow with `grow` (0.55 to 1).
+  `ripple_density` 0.55 is the share of spots in heavy rain, so light rain
+  has fewer rings. Each ring also pushes the mirror sample along its normal
+  (up to `ripple_distort` 1.5 world px). Rings use `foam_color`
+  (`ripple_strength` 0.85) and get the day/night tint with the rest.
+- Pixel look: samples snap to world pixels, the push is rounded to whole
+  pixels. No textures; all shapes are math.
+- Wired objects (`Script/Ilog.cs` keeps the node `World/Ilog` a `Polygon2D`):
+  - Splash rings: `Ilog.Splash(worldX, depth)` keeps up to 8 rings, 1.4 s each.
+    Only `Script/WorldCoins.cs` calls it, in `Splash()` for every river coin hit
+    (drop and each skip), at the coin's depth (`waterY - river top`). The old
+    WorldCoins ring and wave-line drawing (springs, ring lines) is gone, so the
+    river shows only the shader ring. Player walking does not make rings.
+    WorldCoins still draws the small foam droplets on a coin hit.
+  - Light columns: `Script/WaterLight.cs` (exports Color, Energy 1, HalfWidth
+    5) adds itself to the group "water_lights". Ilog sends each light above
+    the waterline and within the river x range to the shader, strength = Energy
+    x darkness, darkness = 1 - luminance of `ambient_tint` (so columns show at
+    night only, off at noon). `WaterLight` nodes sit at the Siga fire (y -9)
+    and the Bantayan tower torch (y -52). The shader divides the column by
+    `ambient_tint` so the glow keeps the flame colour after the engine tint.
+  - Flow check (measured): before the perspective change, the glint mask
+    shifted +21 screen px (+x, right) in 0.5 s, about 14 px/s. With the 60 fps
+    clock every 1/60 s step changes the water (0 of 11 unchanged); the old
+    10 fps clock left 8 of 11 steps unchanged. Live average 60 fps. The flow is
+    still left to right; the parallax speeds are in the perspective bullet.
+  - Still open: other fires (Bahay Kubo when built); the old WorldCoins rings
+    and wave lines are removed, and player steps no longer make rings.
+  - Night FPS check (measured, 6 s each, 0.25 s samples, no screenshots):
+    noon 60.00 avg, night 0.90 60.00 avg, midnight 60.00 avg, min 60.0.
+    The 55 reading seen before was a single sample during a probe with PNG
+    readbacks, not a night slowdown.
 Node: `World/Ilog` (Polygon2D, z_index 3, `Script/Ilog.cs`). Material:
 `ShaderMaterial_ilog`. Its position, scale and polygon are free: the style
 does not depend on them.
@@ -396,6 +499,11 @@ The river can be moved, scaled or reshaped without deforming the look:
 |---|---|---|
 | surface_y | (auto) | World y of the water surface; set by `Script/Ilog.cs` |
 | flow_time | (auto) | Water time in seconds; set by `Script/Ilog.cs` (own clock, never jumps like `TIME`) |
+| rain | 0 (auto) | Rain strength 0..1; set by `Script/DayNightCycle.cs` |
+| rain_time | (auto) | Rain clock in seconds; set by `Script/DayNightCycle.cs` (same clock as the rain layer) |
+| ripple_density | 0.55 | Share of water spots that ripple in heavy rain |
+| ripple_strength | 0.85 | Brightness of the ripple rings in `foam_color` |
+| ripple_distort | 1.5 | How far a ripple pushes the mirror, in world px |
 | depth_range | 44 | World px depth of the perspective and colour fade (style) |
 | reflection_depth | 48 | World px below the surface where the bank reflection fades out |
 | pixel_size | 1 | One drawn block in world px |
@@ -413,14 +521,89 @@ reflection samples the screen texture, so the river must be inside the camera
 view to read correct pixels. Rows that mirror content above the top of the
 screen repeat the top screen row.
 
-## Day and night cycle (test)
+## Day and night cycle and weather (test)
 
 `World/DayNight` (`CanvasModulate`, `Script/DayNightCycle.cs`) tints the whole
-world canvas with one colour that changes over a 60 s day (`DayLengthSeconds`).
+world canvas with one colour that changes over a 240 s day (`DayLengthSeconds`,
+4 min, `DefaultDayLengthSeconds` = 240; the first test used 60 s). This is about
+the length of a Kingdom Two Crowns day. With the keys below one full day is:
+daylight (sunrise 0.27 to sunset 0.73) 1:50, dusk/night (0.73 to 0.27) 1:34 of
+which full night (0.88 to 0.27) is 1:34 minus the dusk fade; measured speed
+0.00419 day/s (238.8 s per day over a 2 s sample), default 240 s.
 `StartTime` 0.36 starts in the morning; time of day 0 = midnight, 0.25 = sunrise,
 0.5 = noon, 0.75 = sunset. The tint keys go midnight (cool blue 0.40, 0.47,
 0.74), sunrise (warm 1.00, 0.76, 0.64), noon (white 1, 1, 1), sunset (1.00,
 0.68, 0.52), dusk, and back to night, eased with smoothstep.
+
+Sky and weather are faked with two shaders (no textures, no particles):
+
+- Sky layer (`World/Sky`, `CanvasLayer` layer -2, `Stars` ColorRect,
+  `Shaders/sky_stars.gdshader`): draws the empty sky behind the world as a
+  vertical pixel-art gradient. `SkyKeys` in `DayNightCycle` gives a top colour
+  (`sky_top_color`) and a horizon colour (`sky_color`) for every time of day:
+  blue by day, purple-blue top with an orange-pink horizon at sunrise and
+  sunset, dark navy at night; rain darkens both. The gradient ends on the ground
+  line (`horizon_y` 64). On top of the gradient, in order:
+  - Stars: three layers of 1x1 and 2x2 art px dots that twinkle on `star_time`,
+    in a far layer (`star_parallax` 0.35) and above the horizon only.
+    `star_amount` fades them in at dusk and out at sunrise (`StarsAt(t)`: 1 at
+    night, 0 from 0.26 to 0.72, 0.55 at dusk 0.80); rain clouds lower it
+    (`1 - rain * 0.85`).
+  - Sun: a stepped pixel disc (13 art px radius: warm edge, golden mid, hot
+    core), a two-step round halo (17.5 and 22 art px) and 8 short rays (4
+    straight, 4 diagonal, 2 art px wide), from `time_of_day`. It rises on the
+    left at 0.25, arcs to the top at noon (0.5) and sets on the right at 0.75;
+    it fades out near the horizon. The river mirror reflects it.
+  - Test moon: a crescent moon with two craters, from `time_of_day`. It rises
+    at sunset (0.75), arcs to the top at midnight (0.0) and sets at sunrise
+    (0.25).
+  - Clouds (temporary): puffy pixel-art clouds with a flat bottom. Cells of
+    150 x 64 art px, 45% chance of one cloud per cell (a few clouds on screen).
+    Each cloud is 5 round puffs on a flat base (`cloud_sdf`/`cloud_layer`),
+    about 80-115 art px wide, whole shape inside its cell (never cut off). Lit
+    top rim (lighter), base colour body, bottom band 18% darker. They drift
+    left to right on `star_time` (3 art px/s) and stay in the upper sky: they
+    fade out 56-92 art px above the ground line (`smoothstep`), so the sky near
+    the ground stays clear. Colour is `cloud_color` = white x scene tint,
+    dimmed at night, so clouds turn warm at sunrise/sunset, blue-grey at night
+    and grey in rain. Clouds draw over the stars, sun and moon. `cloud_amount`
+    0 turns them off.
+  Everything snaps to art pixels (`pixel_size` 3 = camera zoom). The world
+  tiles, trees, river and characters draw on top, so the sky shows only where
+  the scene is empty.
+- Rain layer (`World/Weather`, `CanvasLayer` layer 1, `Rain` ColorRect,
+  `Shaders/rain.gdshader`): draws pixel-art rain over the world and under the
+  HUD (HUD is layer 2). Three layers of slanted 1 px art px streaks (far
+  short/dim/slow to near long/bright/fast; `wind` 0.22 art px sideways per art
+  px down). Each drop column has its own speed, gap and phase, so no two drops
+  fall in step. Small ground splashes (a 2 px tick, then two 1 px specks) land
+  on the ground line (`ground_y` 63, placed with `cam_center`). The same
+  splashes also land on the top edges of the player, every NPC and the store
+  table (`hit_count` / `hit_data[16]`: x0, x1, top world y, seed).
+  `DayNightCycle.BuildRainHits` fills this list each frame from the node
+  positions: player head top = origin y - 8 (width 10 px), NPC top = feet y -
+  25 (width 8 px), table box top (98..114 at y 38) and table-top edges (84..98
+  and 114..116 at y 51). `rain` (0..1) fades the rain in and out and sets how
+  many columns carry drops and how strong the splashes are. The rain colour is
+  `rain_color` x the scene tint, so it matches the light of the current time of
+  day.
+- Rain darkens the whole scene through the same tint: `DayNightCycle` multiplies
+  the day/night tint by `lerp(white, (0.80, 0.84, 0.90), RainAmount)` before it
+  applies it. Rain therefore reaches the world canvas, the river
+  `ambient_tint`, the background, the sky colour and the rain at once. The rain
+  eases in or out over 1.2 s (`RainFadeSeconds`).
+- River ripples: the river shader (`World/Ilog`) also gets `rain` and
+  `rain_time` from `DayNightCycle`. When it rains, drops keep landing on the
+  water: many small flat pixel rings (an outer ring, then a softer inner ring),
+  each with a bright 1 px impact dot, spread out and fade. Rows nearer the
+  camera get bigger rings. Each ring also pushes the reflection sample a little
+  (up to 1.5 world px), so the mirror wobbles under the drops. The rings are
+  mixed into the water colour with `foam_color`, so the engine's CanvasModulate
+  tints them exactly like the waves, dashes and foam line. Light rain has fewer
+  rings than heavy rain, and the rings fade in and out with the rain.
+- `RainAmount` is the current strength (0 off, 1 heavy); `RainTarget` is the
+  target. Call `SetRain(amount)` on `World/DayNight` or set `RainTarget`.
+  `SetRain(0.55)` is light rain, `SetRain(1)` heavy.
 
 What the tint covers, and why it lines up:
 
@@ -440,13 +623,53 @@ What the tint covers, and why it lines up:
   `Modulate` on the CanvasItems under it to the same colour.
 - Empty sky: the viewport clear colour is outside every canvas, so `DayNightCycle`
   multiplies the start clear colour (`RenderingServer.DefaultClearColor`) by the
-  tint each frame. The sky therefore darkens with the world.
-- HUD (`HUD` CanvasLayer: FPS, Info, Hint, world labels, purse, store table and
-  recruit hand panels): not tinted, so text and the purse stay readable at night.
+  tint each frame. The sky therefore darkens with the world. The `Sky/Stars`
+  layer draws the same colour, so sky and stars match the old sky exactly when
+  rain is off.
+- HUD (`HUD` CanvasLayer, layer 2: FPS, Info, Hint, world labels, debug panel,
+  purse, store table and recruit hand panels): not tinted, so text and the purse
+  stay readable at night.
 - Coins, picking up coins, drops, the table panel and the recruit hand have no
   dependency on the tint; they keep working the same at any time of day.
 - Test hooks: call `SetTimeOfDay(t)` on `World/DayNight` to jump, or set
-  `DayLengthSeconds = 0` to hold one time. `TintAt(t)` returns the colour.
+  `DayLengthSeconds = 0` to hold one time. `TintAt(t)` returns the colour and
+  `StarsAt(t)` the star amount. `SetRain(amount)` and `RainTarget` set the rain;
+  `RainAmount` is the current value.
+
+### Debug keys for day/night and rain
+
+`HUD/Debug` (`Control`, `Script/DebugControls.cs`) listens for keys:
+
+| Key | Action |
+|---|---|
+| 1 | Sunrise 0.27 (hold) |
+| 2 | Morning 0.36 (hold) |
+| 3 | Noon 0.50 (hold) |
+| 4 | Afternoon 0.64 (hold) |
+| 5 | Sunset 0.73 (hold) |
+| 6 | Dusk 0.80 (hold) |
+| 7 | Night 0.90 (hold) |
+| 8 | Midnight 0.00 (hold) |
+| 0 | Run the cycle again at the chosen time speed |
+| - | Time speed slower: one step toward a longer day (0.25x, 0.5x, 1x, 2x, 4x) |
+| = (or +) | Time speed faster: one step toward a shorter day |
+| T | Rain: Off → Light (0.55) → Heavy (1.0) → Off |
+| H | Show or hide the debug panel |
+
+A preset sets `DayLengthSeconds = 0` and jumps to that time, so it stays until
+0 is pressed. The panel (top right, screen pixels) shows the time name, time
+value, held/running, the time speed and the rain state. The time speed keys step
+through `SpeedSteps` in `DebugControls`: 0.25x = 960 s per day, 0.5x = 480 s,
+1x = 240 s (default, `DefaultDayLengthSeconds`), 2x = 120 s, 4x = 60 s. The panel
+line reads, for example, `Time speed: 1x  (240 s per full day, 4:00 = 0.1 game
+h per real s)`, or `Time speed: 0.25x  (clock held; 960 s per full day when
+resumed)` while a preset is held. The start step matches `DayLengthSeconds` on
+`World/DayNight` (nearest step). Changing speed while a preset is held keeps the
+clock stopped; key 0 resumes at the chosen speed. Checked: default 240 s; =
+steps 120 -> 60 and stops at 60; - steps back up to 960 and stops; held keeps
+0 and key 0 resumes at the chosen step. It starts visible. It ignores the mouse
+and draws under the purse panels, so the purse, the table panel and the recruit
+hand keep working while it is shown.
 
 ## Project settings changed
 

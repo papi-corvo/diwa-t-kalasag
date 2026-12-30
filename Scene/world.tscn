@@ -19,6 +19,7 @@
 [ext_resource type="Script" uid="uid://jkyrmauclpjk" path="res://Script/WorldCoins.cs" id="13_coins"]
 [ext_resource type="Script" uid="uid://cb5pn4lesyixq" path="res://Script/ParallaxBackground.cs" id="14_bg"]
 [ext_resource type="Script" uid="uid://ddmcpagvngp7q" path="res://Script/DayNightCycle.cs" id="15_daynight"]
+[ext_resource type="Script" uid="uid://l7ewhllveywu" path="res://Script/WaterLight.cs" id="19_waterlight"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1388,9 +1389,17 @@ HintLabel = NodePath("../../HUD/Hint")
 [node name="Siga" parent="YSort/TestSubjects" unique_id=1333818153 instance=ExtResource("6_struct")]
 position = Vector2(160, 64)
 
+[node name="WaterLight" type="Node2D" parent="YSort/TestSubjects/Siga" unique_id=1348057830]
+position = Vector2(0, -9)
+script = ExtResource("19_waterlight")
+
 [node name="Bantayan" parent="YSort/TestSubjects" unique_id=1608191179 instance=ExtResource("6_struct")]
 position = Vector2(290, 64)
 Kind = 1
+
+[node name="WaterLight" type="Node2D" parent="YSort/TestSubjects/Bantayan" unique_id=1089323532]
+position = Vector2(0, -52)
+script = ExtResource("19_waterlight")
 
 [node name="BahayKubo" parent="YSort/TestSubjects" unique_id=531454999 instance=ExtResource("6_struct")]
 position = Vector2(350, 64)

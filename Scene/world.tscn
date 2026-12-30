@@ -19,7 +19,37 @@
 [ext_resource type="Script" uid="uid://jkyrmauclpjk" path="res://Script/WorldCoins.cs" id="13_coins"]
 [ext_resource type="Script" uid="uid://cb5pn4lesyixq" path="res://Script/ParallaxBackground.cs" id="14_bg"]
 [ext_resource type="Script" uid="uid://ddmcpagvngp7q" path="res://Script/DayNightCycle.cs" id="15_daynight"]
+[ext_resource type="Shader" uid="uid://b5va557fn5kr5" path="res://Shaders/sky_stars.gdshader" id="16_sky"]
+[ext_resource type="Shader" uid="uid://do34rsy1xc6f0" path="res://Shaders/rain.gdshader" id="17_rain"]
+[ext_resource type="Script" uid="uid://0lq5vvn3nid8" path="res://Script/DebugControls.cs" id="18_debug"]
 [ext_resource type="Script" uid="uid://l7ewhllveywu" path="res://Script/WaterLight.cs" id="19_waterlight"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("16_sky")
+shader_parameter/sky_color = Vector4(0.412, 0.412, 0.412, 1)
+shader_parameter/sky_top_color = Vector4(0.27, 0.53, 0.84, 1)
+shader_parameter/cloud_color = Vector4(0.96, 0.97, 0.99, 1)
+shader_parameter/star_amount = 0.0
+shader_parameter/pixel_size = 3.0
+shader_parameter/star_time = 0.0
+shader_parameter/star_parallax = 0.35
+shader_parameter/cam_center = Vector2(0, 0)
+shader_parameter/time_of_day = 0.5
+shader_parameter/horizon_y = 64.0
+shader_parameter/cloud_amount = 1.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rain"]
+shader = ExtResource("17_rain")
+shader_parameter/rain = 0.0
+shader_parameter/rain_time = 0.0
+shader_parameter/pixel_size = 3.0
+shader_parameter/tint = Vector4(1, 1, 1, 1)
+shader_parameter/rain_color = Vector3(0.78, 0.86, 0.96)
+shader_parameter/wind = 0.22
+shader_parameter/cam_center = Vector2(0, 0)
+shader_parameter/ground_y = 63.0
+shader_parameter/hit_count = 0
+shader_parameter/hit_data = PackedVector4Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_ejll3"]
 texture = ExtResource("2_ejll3")
@@ -1305,6 +1335,29 @@ shader_parameter/glint_amount = 0.35
 script = ExtResource("1_ddf65")
 FPS = NodePath("HUD/FPS")
 
+[node name="Sky" type="CanvasLayer" parent="." unique_id=1120465301]
+layer = -2
+
+[node name="Stars" type="ColorRect" parent="Sky" unique_id=1120465302]
+material = SubResource("ShaderMaterial_sky")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Weather" type="CanvasLayer" parent="." unique_id=1120465303]
+
+[node name="Rain" type="ColorRect" parent="Weather" unique_id=1120465304]
+material = SubResource("ShaderMaterial_rain")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
 [node name="Background" type="CanvasLayer" parent="." unique_id=1466063335]
 layer = -1
 visible = false
@@ -1441,10 +1494,9 @@ script = ExtResource("13_coins")
 
 [node name="DayNight" type="CanvasModulate" parent="." unique_id=612907441]
 script = ExtResource("15_daynight")
-BackgroundPath = NodePath("../Background")
-WaterPath = NodePath("../Ilog")
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=58213674]
+layer = 2
 
 [node name="FPS" type="Label" parent="HUD" unique_id=1479131638]
 offset_left = 16.0
@@ -1484,6 +1536,16 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("12_labels")
+
+[node name="Debug" type="Control" parent="HUD" unique_id=1120465305]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("18_debug")
 
 [node name="Purse" type="Control" parent="HUD" unique_id=127346397]
 layout_mode = 3

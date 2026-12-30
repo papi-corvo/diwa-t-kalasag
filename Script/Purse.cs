@@ -44,6 +44,9 @@ public partial class Purse : Control
     private const float RecruitPaidDelay = 0.5f; // seconds the paid hand shows before the panel closes
     private const float ClosedPouchW = 88f; // shut pouch on the left edge, screen px
     private const float ClosedPouchH = 104f;
+    private const string PromptText = "E: Pay at the table"; // interaction label above the world box
+    private const int PromptFontSize = 18;
+    private const float PromptTopOffset = 20f; // prompt text top is this far above the box top point
 
     // Pixel coin sprite sheet (same as the world coins): 4 rows (1, 5, 10, 25) x 8 spin frames.
     private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
@@ -117,6 +120,19 @@ public partial class Purse : Control
     private bool HasPurseRoom => purseCoins.Count < PurseCapacity;
 
     public bool TableNear => table != null && table.PlayerNear;
+
+    // Screen rect of the "E: Pay at the table" label while it is shown (empty when hidden).
+    // Script/WorldLabels.cs reads it so an NPC label steps up above the prompt.
+    public Rect2 PromptRect
+    {
+        get
+        {
+            if (IsOpen || table == null || !table.PlayerNear) return new Rect2();
+            Vector2 p = table.PromptScreenPos();
+            Vector2 size = ThemeDB.FallbackFont.GetStringSize(PromptText, HorizontalAlignment.Left, -1, PromptFontSize);
+            return new Rect2(p.X - size.X * 0.5f, p.Y - PromptTopOffset, size.X, size.Y);
+        }
+    }
 
     public override void _Ready()
     {
@@ -952,7 +968,7 @@ public partial class Purse : Control
         Vector2[] inner = { new Vector2(p.X - 4f, p.Y - 11f), new Vector2(p.X + 4f, p.Y - 11f), new Vector2(p.X, p.Y - 5f) };
         DrawColoredPolygon(inner, gold);
 
-        DrawTextCenteredOutlined("E: Pay at the table", p.X, p.Y - 20f, 18, gold, 5);
+        DrawTextCenteredOutlined(PromptText, p.X, p.Y - PromptTopOffset, PromptFontSize, gold, 5);
     }
 
     private void DrawPoly(Vector2[] pts, Color color)

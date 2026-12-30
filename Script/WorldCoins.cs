@@ -2,10 +2,18 @@ using Godot;
 using System.Collections.Generic;
 
 // Coins dropped from the purse into the world (Script/Purse.cs).
-// - Ground: the coin falls, bounces and rests where it lands; the walking player picks it up.
-// - River: the coin skips a few times on the water, then sinks and is gone.
+// - River: the coin skips a few times on the water in the direction of the throw (right,
+//   left, down-left, down, down-right), then sinks and is gone. A straight drop (no throw
+//   speed) does not skip: the coin goes straight down and sinks where it hit the water.
+// - Ground: the coin rests on the ground line. When the pouch is full, the coin bounces
+//   on the ground and hops into the river (first water row under it); there it is a river
+//   coin: it skips in the throw direction, or sinks straight down without one.
+// - Full pouch (21 coins): a new coin added with R pops out of the player's body in a curve
+//   (left, right or a bit center), lands on the ground, bounces there and hops into the river
+//   (straight sink).
 // Water: every hit of a river coin throws up small foam droplets, and the river shader
-// (Script/Ilog.cs) draws the splash ring on the water at the coin's depth. This node does
+// (Script/Ilog.cs) draws the splash ring on the water at the coin's depth. The last hit (the
+// sink) also raises a little foam spout that rises and falls back inside the ring, near the coin. This node does
 // not draw rings or wave lines itself any more, so there are no double rings.
 // This node draws in world pixels. The river has z_index 3, so anything below its top edge
 // is hidden by the water (the sinking coin).
@@ -33,9 +41,19 @@ public partial class WorldCoins : Node2D
     private const float SinkTime = 0.45f; // seconds to sink under the water
     private const float SinkDepth = 10f; // world px
     private const float DepthStep = 6f; // world px: a coin's depth is snapped to this step
+    private const float ThrowDirMin = 12f; // raw mouse release speed (world px/s) under this = straight drop (no skips)
+
+    private const float BounceDepth = DepthStep * 2f; // world px below the far bank where a ground bounce enters the water
+    private const float BounceTime = 0.42f; // seconds the ground bounce hop to the water takes
+    private const float BounceHeight = 24f; // world px of the hop arc above the straight line to the water
+
+    private const float PopUp = 110f; // world px/s upward speed of a full-pouch coin popping out of the player
+    private const float PopSide = 22f; // world px/s sideways speed of that pop (left or right)
 
     private const float DropGravity = 260f; // world px/s² for splash droplets
     private const float DropTime = 0.5f; // seconds a splash droplet lives
+    private const float SpoutTime = 0.30f; // seconds the sink spout lives (rises, then falls back)
+    private const float SpoutHeight = 8f; // world px at the top of the sink spout
 
     // Pixel coin sprite sheet: 4 rows (1, 5, 10, 25) x 8 spin frames, 12x12 px cells.
     private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
@@ -44,7 +62,7 @@ public partial class WorldCoins : Node2D
     private const int SpinFrames = 8;
     private const float SpinSpeed = 16f; // rad/s while the coin falls and bounces
 
-    private enum CoinState { Ground, Skip, Sink }
+    private enum CoinState { Ground, Bounce, Skip, Sink }
 
     // A small foam droplet thrown up by a hit on the water.
     private sealed class SplashDrop
@@ -53,6 +71,15 @@ public partial class WorldCoins : Node2D
         public Vector2 Vel;
         public float Life;
         public float FloorY; // water level where the droplet falls back in
+    }
+
+    // A little water spout: a short foam column that rises from the water where the coin
+    // sinks (near the coin, inside the splash ring), then falls back.
+    private sealed class SplashSpout
+    {
+        public float X; // world x of the spout centre
+        public float Y; // water level where the column starts (world y)
+        public float Life; // seconds
     }
 
     private sealed class DroppedCoin
@@ -65,7 +92,12 @@ public partial class WorldCoins : Node2D
         public float FlipSpeed;
         public bool Resting;
 
+        // Ground bounce to the water (full pouch only).
+        public bool ToWater; // bounces off the ground and hops into the river
+        public Vector2 ThrowVel; // raw mouse release velocity, for the river skips after the hop
+
         // River skip and sink.
+        public Vector2 SkipDir; // unit vector on the water: x = left/right, y = toward the near bank (down)
         public float SurfaceY; // water row the coin is in (world y)
         public float Timer;
         public int SkipsLeft;
@@ -75,9 +107,13 @@ public partial class WorldCoins : Node2D
 
     private readonly List<DroppedCoin> coins = new();
     private readonly List<SplashDrop> drops = new();
+    private readonly List<SplashSpout> spouts = new();
     private Polygon2D river;
     private Ilog riverIlog;
     private float riverTop; // world y of the river's top edge (far bank)
+    private float riverBottom; // world y of the river's bottom edge (near bank)
+    private float riverLeft; // world x of the river's left end
+    private float riverRight; // world x of the river's right end
     private Node2D riverFx;
     private Texture2D coinSheet;
 
@@ -86,15 +122,27 @@ public partial class WorldCoins : Node2D
         river = GetNodeOrNull<Polygon2D>(RiverPath);
         riverIlog = river as Ilog;
         riverTop = float.MaxValue;
+        riverBottom = float.MinValue;
+        riverLeft = float.MaxValue;
+        riverRight = float.MinValue;
         if (river != null && river.Polygon != null)
         {
             Transform2D xf = river.GlobalTransform;
             foreach (Vector2 p in river.Polygon)
-                riverTop = Mathf.Min(riverTop, (xf * p).Y);
+            {
+                Vector2 w = xf * p;
+                riverTop = Mathf.Min(riverTop, w.Y);
+                riverBottom = Mathf.Max(riverBottom, w.Y);
+                riverLeft = Mathf.Min(riverLeft, w.X);
+                riverRight = Mathf.Max(riverRight, w.X);
+            }
         }
         else
         {
             riverTop = 0f;
+            riverBottom = 0f;
+            riverLeft = 0f;
+            riverRight = 0f;
         }
 
         coinSheet = GD.Load<Texture2D>(CoinSheetPath);
@@ -114,29 +162,51 @@ public partial class WorldCoins : Node2D
     }
 
     // Drop a coin from the purse at a world point with a world velocity.
-    public void Drop(int value, Vector2 worldPos, Vector2 worldVel)
+    // fullPouch: the pouch is full (at least its starting 9 coins; a held coin from the pouch
+    // still counts as inside): a coin dropped on the ground then bounces there and hops into the river.
+    public void Drop(int value, Vector2 worldPos, Vector2 worldVel, bool fullPouch = false)
     {
+        Vector2 rawVel = worldVel; // mouse release velocity, before the ground nudge scale
         float speed = Mathf.Min(worldVel.Length() * ThrowScale, MaxDropSpeed);
         worldVel = speed > 0.01f ? worldVel.Normalized() * speed : Vector2.Zero;
 
         if (InRiver(worldPos, out float surfaceY))
         {
-            // The river takes the coin: it skips on the water, then sinks out of sight.
-            // It skips at its own depth (surfaceY is the water row under the mouse).
+            // The river takes the coin at its own depth (surfaceY is the water row under
+            // the mouse). A throw makes it skip on the water in the throw direction, then
+            // sink out of sight. Without a throw direction the coin does not skip: it goes
+            // straight down and sinks where it hit the water (ring and spout at that spot).
             Vector2 start = new Vector2(worldPos.X, surfaceY - SurfaceLift);
-            coins.Add(new DroppedCoin
+            if (TrySkipDirection(rawVel, out Vector2 skipDir))
             {
-                Value = value,
-                State = CoinState.Skip,
-                Pos = start,
-                From = start,
-                SurfaceY = surfaceY,
-                SkipsLeft = SkipCount,
-                SkipHeight = SkipHeight,
-                Flip = (float)GD.RandRange(0.0, Mathf.Tau),
-                FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed * 0.75f
-            });
-            Splash(worldPos.X, surfaceY, 45f);
+                coins.Add(new DroppedCoin
+                {
+                    Value = value,
+                    State = CoinState.Skip,
+                    Pos = start,
+                    From = start,
+                    SkipDir = skipDir,
+                    SurfaceY = surfaceY,
+                    SkipsLeft = SkipCount,
+                    SkipHeight = SkipHeight,
+                    Flip = (float)GD.RandRange(0.0, Mathf.Tau),
+                    FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed * 0.75f
+                });
+                Splash(worldPos.X, surfaceY, 45f);
+            }
+            else
+            {
+                coins.Add(new DroppedCoin
+                {
+                    Value = value,
+                    State = CoinState.Sink,
+                    Pos = start,
+                    SurfaceY = surfaceY,
+                    Flip = (float)GD.RandRange(0.0, Mathf.Tau),
+                    FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed * 0.75f
+                });
+                Splash(worldPos.X, surfaceY, 90f, true);
+            }
             Redraw();
             return;
         }
@@ -150,8 +220,32 @@ public partial class WorldCoins : Node2D
             State = CoinState.Ground,
             Pos = new Vector2(worldPos.X, spawnY),
             Vel = worldVel,
+            ToWater = fullPouch,
+            ThrowVel = rawVel,
             Flip = moving ? (float)GD.RandRange(0.0, Mathf.Tau) : 0f,
             FlipSpeed = moving ? (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed : 0f
+        });
+        Redraw();
+    }
+
+    // A new coin added while the pouch is full: it pops out of the player's body (bodyWorld) in
+    // a curve (up, then down), to the left, to the right, or a bit toward the center, at random.
+    // It lands on the ground line, bounces there and hops into the river (straight sink: ring
+    // and spout at the entry).
+    public void PopFromPlayer(int value, Vector2 bodyWorld)
+    {
+        int side = GD.RandRange(-1, 1); // -1 left, 0 center, 1 right
+        float dx = side == 0 ? (float)GD.RandRange(-0.25, 0.25) : side;
+        coins.Add(new DroppedCoin
+        {
+            Value = value,
+            State = CoinState.Ground,
+            Pos = bodyWorld,
+            Vel = new Vector2(dx * PopSide, -PopUp),
+            ToWater = true,
+            ThrowVel = Vector2.Zero,
+            Flip = (float)GD.RandRange(0.0, Mathf.Tau),
+            FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed
         });
         Redraw();
     }
@@ -192,6 +286,7 @@ public partial class WorldCoins : Node2D
     {
         coins.Clear();
         drops.Clear();
+        spouts.Clear();
         Redraw();
     }
 
@@ -238,10 +333,13 @@ public partial class WorldCoins : Node2D
 
     // A coin hits the water at a world x and depth. speed: how hard the coin hits (world px/s).
     // The hit throws up foam droplets and starts a splash ring in the river shader at the
-    // coin's depth below the far bank (Script/Ilog.cs).
-    private void Splash(float worldX, float waterY, float speed)
+    // coin's depth below the far bank (Script/Ilog.cs). spout: also raise the little water
+    // spout (the hit where the coin sinks).
+    private void Splash(float worldX, float waterY, float speed, bool spout = false)
     {
         float level = waterY - SurfaceLift;
+        if (spout)
+            spouts.Add(new SplashSpout { X = worldX, Y = level });
         int count = Mathf.Clamp(Mathf.RoundToInt(speed / 9f), 4, 10);
         for (int i = 0; i < count; i++)
         {
@@ -273,6 +371,10 @@ public partial class WorldCoins : Node2D
                 case CoinState.Ground:
                     if (StepGround(c, dt)) changed = true;
                     break;
+                case CoinState.Bounce:
+                    StepBounce(c, dt);
+                    changed = true;
+                    break;
                 case CoinState.Skip:
                     StepSkip(c, dt);
                     changed = true;
@@ -298,6 +400,13 @@ public partial class WorldCoins : Node2D
             changed = true;
         }
 
+        for (int i = spouts.Count - 1; i >= 0; i--)
+        {
+            spouts[i].Life += dt;
+            if (spouts[i].Life >= SpoutTime) spouts.RemoveAt(i);
+            changed = true;
+        }
+
         if (changed) Redraw();
     }
 
@@ -313,6 +422,16 @@ public partial class WorldCoins : Node2D
         if (c.Pos.Y >= GroundCenterY)
         {
             c.Pos.Y = GroundCenterY;
+            if (c.ToWater)
+            {
+                // Pouch full: bounce off the ground and hop over the bank into the river.
+                c.ToWater = false;
+                c.State = CoinState.Bounce;
+                c.From = c.Pos;
+                c.Timer = 0f;
+                c.FlipSpeed = (GD.Randf() < 0.5f ? -1f : 1f) * SpinSpeed * 0.75f;
+                return true;
+            }
             if (c.Vel.Y > MinBounce)
             {
                 c.Vel.Y = -c.Vel.Y * RestBounce;
@@ -334,22 +453,91 @@ public partial class WorldCoins : Node2D
         return true;
     }
 
-    // River coin: short hops on the water to the right, each one lower, then it sinks.
-    private void StepSkip(DroppedCoin c, float dt)
+    // Ground bounce (full pouch only): the coin bounces off the ground, hops over the bank
+    // and drops into the river at the first full water rows under it. Then it is a river
+    // coin: it skips in the throw direction, or sinks straight down without one.
+    private void StepBounce(DroppedCoin c, float dt)
     {
         c.Timer += dt;
-        float p = Mathf.Clamp(c.Timer / SkipTime, 0f, 1f);
-        float x = c.From.X + SkipStep * p;
-        float y = c.SurfaceY - SurfaceLift - c.SkipHeight * Mathf.Sin(Mathf.Pi * p);
-        c.Pos = new Vector2(x, y);
+        float p = Mathf.Clamp(c.Timer / BounceTime, 0f, 1f);
+        float minX = riverLeft + CoinRadius;
+        float maxX = Mathf.Max(minX, riverRight - CoinRadius);
+        float tx = Mathf.Clamp(c.From.X, minX, maxX);
+        float waterY = riverTop + BounceDepth;
+        float ty = waterY - SurfaceLift;
+        c.Pos = new Vector2(tx, Mathf.Lerp(c.From.Y, ty, p) - BounceHeight * Mathf.Sin(Mathf.Pi * p));
         c.Flip += c.FlipSpeed * dt;
 
         if (p < 1f) return;
 
-        Vector2 landing = new Vector2(x, c.SurfaceY - SurfaceLift);
-        // A hit on the last skip is the sink: it pushes the water harder.
-        Splash(x, c.SurfaceY, c.SkipsLeft > 1 ? 45f : 90f);
+        Vector2 landing = new Vector2(tx, ty);
+        if (TrySkipDirection(c.ThrowVel, out Vector2 skipDir))
+        {
+            c.State = CoinState.Skip;
+            c.Pos = landing;
+            c.From = landing;
+            c.SkipDir = skipDir;
+            c.SurfaceY = waterY;
+            c.SkipsLeft = SkipCount;
+            c.SkipHeight = SkipHeight;
+            c.Timer = 0f;
+            Splash(tx, waterY, 45f);
+        }
+        else
+        {
+            c.State = CoinState.Sink;
+            c.Pos = landing;
+            c.SurfaceY = waterY;
+            c.Timer = 0f;
+            Splash(tx, waterY, 90f, true);
+        }
+    }
+
+    // Skip direction on the water from the mouse speed at release (raw world px/s, see
+    // Purse). Right (+x) skips right. A throw to the left skips left, and the downward part
+    // sends the skips toward the near bank (down the screen): down-left, down, down-right.
+    // An upward part never pulls the coin back toward the far bank. A straight drop
+    // (release speed under ThrowDirMin, or no horizontal / downward part) has no skip
+    // direction: returns false and the coin sinks straight down.
+    private static bool TrySkipDirection(Vector2 throwVel, out Vector2 dir)
+    {
+        Vector2 d = new Vector2(throwVel.X, Mathf.Max(throwVel.Y, 0f));
+        dir = Vector2.Zero;
+        if (d.Length() < ThrowDirMin) return false;
+        dir = d.Normalized();
+        return true;
+    }
+
+    // Keep a skip point on the water inside the river shape (between the banks and inside
+    // the left and right ends). The point is the coin centre at the water row.
+    private Vector2 ClampToRiver(Vector2 waterPoint)
+    {
+        float minY = riverTop - SurfaceLift;
+        float maxY = Mathf.Max(minY, riverBottom - SurfaceLift);
+        float minX = riverLeft + CoinRadius;
+        float maxX = Mathf.Max(minX, riverRight - CoinRadius);
+        return new Vector2(Mathf.Clamp(waterPoint.X, minX, maxX), Mathf.Clamp(waterPoint.Y, minY, maxY));
+    }
+
+    // River coin: short hops on the water in its skip direction, each one lower, then it
+    // sinks. A downward throw moves the coin to a deeper water row.
+    private void StepSkip(DroppedCoin c, float dt)
+    {
+        c.Timer += dt;
+        float p = Mathf.Clamp(c.Timer / SkipTime, 0f, 1f);
+        Vector2 flat = ClampToRiver(c.From + c.SkipDir * (SkipStep * p));
+        float lift = c.SkipHeight * Mathf.Sin(Mathf.Pi * p);
+        c.Pos = new Vector2(flat.X, flat.Y - lift);
+        c.Flip += c.FlipSpeed * dt;
+
+        if (p < 1f) return;
+
+        Vector2 landing = flat;
+        float waterY = landing.Y + SurfaceLift; // water row of this landing
+        // A hit on the last skip is the sink: it pushes the water harder and raises the spout.
+        Splash(landing.X, waterY, c.SkipsLeft > 1 ? 45f : 90f, c.SkipsLeft <= 1);
         c.SkipsLeft--;
+        c.SurfaceY = waterY;
         if (c.SkipsLeft > 0)
         {
             c.From = landing;
@@ -366,7 +554,9 @@ public partial class WorldCoins : Node2D
 
     public override void _Draw()
     {
-        // Ground coins draw in this layer, sorted with the world.
+        // Ground coins draw in this layer, sorted with the world. A ground coin heading for the
+        // water (full pouch drop or the coin that pops out of the player) draws its sprite on
+        // riverFx instead, above the player, so it stays in sight while it falls to the ground.
         foreach (DroppedCoin c in coins)
         {
             if (c.State == CoinState.Ground) DrawGroundCoin(c);
@@ -385,11 +575,34 @@ public partial class WorldCoins : Node2D
             riverFx.DrawRect(new Rect2(Mathf.Floor(dp.Pos.X), Mathf.Floor(dp.Pos.Y), 1f, 1f), col);
         }
 
+        // Sink spout: a small foam column that rises where the coin sinks, then falls back.
+        foreach (SplashSpout sp in spouts)
+        {
+            float p = Mathf.Clamp(sp.Life / SpoutTime, 0f, 1f);
+            float h = SpoutHeight * Mathf.Sin(Mathf.Pi * p); // up, then back down
+            if (h < 1f) continue;
+            float bx = Mathf.Floor(sp.X) - 1f;
+            float a = 1f - p * p;
+            Color foam = new Color(0.90f, 0.98f, 0.99f, a);
+            Color foamSide = new Color(0.74f, 0.92f, 0.97f, a);
+            // Middle column: 2 px wide at the base, 1 px wide at the top.
+            float mid = h * 0.5f;
+            riverFx.DrawRect(new Rect2(bx, sp.Y - mid, 2f, mid), foam);
+            riverFx.DrawRect(new Rect2(bx, sp.Y - h, 1f, mid), foam);
+            // Short side stubs, a little lower, so the splash reads as a small fan.
+            float side = h * 0.5f;
+            if (side >= 1f)
+            {
+                riverFx.DrawRect(new Rect2(bx - 2f, sp.Y - side, 1f, side), foamSide);
+                riverFx.DrawRect(new Rect2(bx + 2f, sp.Y - side, 1f, side), foamSide);
+            }
+        }
+
         foreach (DroppedCoin c in coins)
         {
-            if (c.State == CoinState.Ground) continue;
+            if (c.State == CoinState.Ground && !c.ToWater) continue;
             float alpha = c.State == CoinState.Sink ? 1f - Mathf.Clamp(c.Timer / SinkTime, 0f, 1f) : 1f;
-            DrawCoinSprite(riverFx, c.Pos, c.Value, c.Flip, alpha);
+            DrawCoinSprite(riverFx, c.Pos, c.Value, c.Resting ? 0f : c.Flip, alpha);
         }
     }
 
@@ -400,7 +613,8 @@ public partial class WorldCoins : Node2D
         float rx = CoinRadius * (1f - 0.35f * lift);
         DrawFlatEllipse(this, new Vector2(c.Pos.X, GroundY), rx, rx * 0.30f, new Color(0f, 0f, 0f, 0.30f * (1f - 0.6f * lift)));
 
-        DrawCoinSprite(this, c.Pos, c.Value, c.Resting ? 0f : c.Flip, 1f);
+        // Coins heading for the water draw their sprite on riverFx (DrawRiverFx).
+        if (!c.ToWater) DrawCoinSprite(this, c.Pos, c.Value, c.Resting ? 0f : c.Flip, 1f);
     }
 
     // A coin in the world: a pixel-art 3D coin frame from the spin sheet.

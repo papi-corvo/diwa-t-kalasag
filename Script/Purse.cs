@@ -20,7 +20,7 @@ using System.Collections.Generic;
 //   Exact price pays the newcomer: the coins leave with them and TestSubjects.Recruit runs.
 // - A coin let go over the world (not the box, hand or purse) becomes a world coin
 //   (Script/WorldCoins.cs): the ground keeps it, the river takes it. Walking up to a ground
-//   coin picks it up for the pouch (when the pouch has room).
+//   coin picks it up for the pouch when the pouch has room (under 21 coins).
 public partial class Purse : Control
 {
     [Export] public NodePath TablePath { get; set; } = new NodePath("../../YSort/TestSubjects/StoreTable");
@@ -28,7 +28,8 @@ public partial class Purse : Control
     [Export] public NodePath SubjectsPath { get; set; } = new NodePath("../../YSort/TestSubjects");
     [Export] public NodePath CoinsPath { get; set; } = new NodePath("../../YSort/WorldCoins");
 
-    private const int PurseCapacity = 9; // most coins the purse can hold
+    private const int PurseCapacity = 21; // most coins the pouch can hold
+    private static readonly int[] AddCoinValues = { 1, 5, 10, 25 }; // values the R key coin picks from at random
     private const float PurseRadius = 11f; // coin radius inside the pouch (physics and drawing), screen px
     private const float PouchRadius = 60f; // inside of the open pouch: a circle (screen px) that holds the coins
     private const float PouchOuterR = 86f; // outer cloth of the open pouch, screen px
@@ -112,7 +113,7 @@ public partial class Purse : Control
     public Rect2 PurseRect => purseRect;
     public int CoinsInPurse => purseCoins.Count;
 
-    // True while the purse has room for one more coin.
+    // True while the pouch has room for one more coin (PurseCapacity 21 is the most).
     private bool HasPurseRoom => purseCoins.Count < PurseCapacity;
 
     public bool TableNear => table != null && table.PlayerNear;
@@ -144,7 +145,8 @@ public partial class Purse : Control
         table?.SetScreenSize(size);
     }
 
-    // Values in the purse: 1, 1, 1, 5, 5, 5, 10, 10, 25 (total 63).
+    // Starting coins in the purse: 1, 1, 1, 5, 5, 5, 10, 10, 25 (9 coins, total 63). The pouch
+    // holds up to PurseCapacity (21) coins; R adds random-value coins one at a time.
     public void ResetGame()
     {
         held = null;
@@ -237,14 +239,14 @@ public partial class Purse : Control
         QueueRedraw();
     }
 
-    // Put the coins lying on the hand back into the purse, up to the purse cap.
-    // A coin that does not fit falls on the ground at the player's feet.
+    // Put the coins lying on the hand back into the purse. A coin that does not fit (pouch full,
+    // 21 coins) falls on the ground at the player's feet and bounces into the river.
     private void ReturnHandToPurse()
     {
         foreach (HandCoins.HandCoin c in hand.Coins)
         {
             if (AddPurseCoin(c.Value, null, new Vector2((float)GD.RandRange(-40.0, 40.0), -60f))) continue;
-            if (worldCoins != null && player != null) worldCoins.Drop(c.Value, player.GlobalPosition, Vector2.Zero);
+            if (worldCoins != null && player != null) worldCoins.Drop(c.Value, player.GlobalPosition, Vector2.Zero, true);
         }
         hand.Clear();
     }
@@ -278,7 +280,7 @@ public partial class Purse : Control
     }
 
     // Add a coin to the purse. It starts from fromPos (or the top of the pouch) and falls in.
-    // False when the purse is full: the coin is not added.
+    // False when the pouch is full (PurseCapacity 21 coins): the coin is not added.
     private bool AddPurseCoin(int value, Vector2? fromPos = null, Vector2? fromVel = null, bool quiet = false)
     {
         if (!HasPurseRoom) return false;
@@ -479,18 +481,54 @@ public partial class Purse : Control
         Pick(pos);
     }
 
+    // R: add one coin to the pouch; its value is random (1, 5, 10 or 25). When the pouch is
+    // full (21 coins) the new coin pops out of the player's body instead, bounces on the ground
+    // and hops into the river. Works in the loose purse and the world view. Table panel: reset.
+    // Recruit hand: coins go back.
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.R && IsOpen)
+        if (!(@event is InputEventKey key) || !key.Pressed || key.Echo || key.Keycode != Key.R) return;
+        if (!IsOpen)
         {
-            if (mode == PanelMode.Table) ResetGame();
-            else if (mode == PanelMode.Recruit && !recruitPaid)
-            {
-                ReturnHeld();
-                ReturnHandToPurse();
-                QueueRedraw();
-            }
+            // World view: the coin falls in from the top of the pouch and the pouch shows a moment.
+            if (AddRandomCoin()) peekTimer = PouchPeekTime;
+            QueueRedraw();
+            return;
         }
+        if (mode == PanelMode.Table)
+        {
+            ResetGame();
+        }
+        else if (mode == PanelMode.Recruit && !recruitPaid)
+        {
+            ReturnHeld();
+            ReturnHandToPurse();
+            QueueRedraw();
+        }
+        else if (mode == PanelMode.Purse)
+        {
+            AddRandomCoin();
+            QueueRedraw();
+        }
+    }
+
+    // R key: one coin with a random value. It goes into the pouch when the pouch has room; when
+    // the pouch is full (21 coins) the coin pops out of the player's body, bounces on the ground
+    // and hops into the river. True when the coin went into the pouch.
+    private bool AddRandomCoin()
+    {
+        int value = AddCoinValues[GD.RandRange(0, AddCoinValues.Length - 1)];
+        if (AddPurseCoin(value)) return true;
+        PopCoinFromPlayer(value);
+        return false;
+    }
+
+    // Full pouch: the new coin pops out of the player's body in a curve; WorldCoins does the
+    // rest (ground bounce, river).
+    private void PopCoinFromPlayer(int value)
+    {
+        if (worldCoins == null || player == null) return;
+        worldCoins.PopFromPlayer(value, player.GlobalPosition);
     }
 
     // The interaction label is pinned to the world box: redraw every frame while it is shown,
@@ -723,7 +761,7 @@ public partial class Purse : Control
             }
             else if (OnPurse(pos))
             {
-                // Dropped on the purse: the coin goes into the purse. If the purse is full,
+                // Dropped on the purse: the coin goes into the purse. If the pouch is full,
                 // the coin goes back where it came from.
                 if (!AddPurseCoin(c.Value, pos, c.Vel * 0.5f)) ReturnToSource(c);
             }
@@ -751,7 +789,7 @@ public partial class Purse : Control
             }
             else if (OnPurse(pos))
             {
-                // Dropped on the purse: the coin goes into the purse. If the purse is full,
+                // Dropped on the purse: the coin goes into the purse. If the pouch is full,
                 // the coin goes back where it came from.
                 if (!AddPurseCoin(c.Value, pos, c.Vel * 0.5f)) ReturnToSource(c);
             }
@@ -776,6 +814,9 @@ public partial class Purse : Control
     }
 
     // A coin let go over the world screen point becomes a world coin (ground or river).
+    // When the pouch is full (PurseCapacity 21 coins; a coin held from the pouch still counts as
+    // inside), a coin dropped on the ground bounces there and hops into the river; with fewer
+    // coins it stays on the ground.
     private void DropToWorldOrReturn(Held c, Vector2 screenPos)
     {
         if (worldCoins == null)
@@ -788,7 +829,9 @@ public partial class Purse : Control
         Transform2D toWorld = GetViewport().GetCanvasTransform().AffineInverse();
         Vector2 worldPos = toWorld * screenPos;
         Vector2 worldVel = toWorld.BasisXform(c.Vel);
-        worldCoins.Drop(c.Value, worldPos, worldVel);
+        // Full pouch = PurseCapacity (21) coins (a coin held from the pouch still counts as inside).
+        bool pouchFull = purseCoins.Count + (c.Coin != null ? 1 : 0) >= PurseCapacity;
+        worldCoins.Drop(c.Value, worldPos, worldVel, pouchFull);
     }
 
     // A coin in the open purse: the same pixel-art 3D coin sprite as in the world.
@@ -1207,7 +1250,7 @@ public partial class Purse : Control
             Color ink = new Color(0.95f, 0.92f, 0.84f);
             Color hint = new Color(0.84f, 0.80f, 0.70f);
             DrawTextCenteredOutlined("Drag a coin out: the ground keeps it, the river takes it.", w * 0.5f, 38f, 18, ink, 4);
-            DrawTextCenteredOutlined("E / Esc: close", w * 0.5f, 62f, 14, hint, 3);
+            DrawTextCenteredOutlined("R: add 1 coin      E / Esc: close", w * 0.5f, 62f, 14, hint, 3);
             return;
         }
 

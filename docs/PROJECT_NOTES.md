@@ -131,7 +131,7 @@ made the 4x pixel art shimmer.
 | File | What it does |
 |---|---|
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. `Frozen = true` while the HUD table panel is open: no walking, and Esc does not quit. |
-| `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. |
+| `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. Labels never stack: place labels keep their anchors; an NPC label that would touch a place label, the table prompt (`Purse.PromptRect`) or an already placed NPC label moves up one row (`WorldLabels.RowGap` 7 px, up to 6 rows), keeping its own X. NPC labels are placed left to right, so four Kababayan names alternate two rows. Font, colour and outline are unchanged. Checked with screenshots: 4 Kababayan in two rows; Guardia label two rows above the table prompt while Guardia passes the table; Manggagawa label one row above `Bukid (blueprint)` while building. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
 | `Script/DayNightCycle.cs` | Day/night tint on `World/DayNight` (CanvasModulate) over a 240 s day (4 min, `DayLengthSeconds`; was 60 s), plus the weather: sets the tint on the world canvas, the river `ambient_tint`, the Background layers, the viewport clear colour, the Sky layer (`sky_color`, `sky_top_color`, `cloud_color`, `time_of_day`, `star_amount`) and the Rain layer (`rain`, `tint`, `hit_count`/`hit_data` for rain splashes on the player, NPCs and store table). Rain eases in and out and darkens the same tint. `SetTimeOfDay(t)`, `SetRain(amount)`, `TintAt(t)`, `SkyAt(t)`, `StarsAt(t)`. |
 | `Script/DebugControls.cs` | Debug keys on `HUD/Debug` for the day/night and rain test: 1–8 jump to a time of day and hold it, 0 runs the cycle again, T cycles the rain Off → Light → Heavy, H shows or hides the panel. The panel is drawn top right in screen pixels and ignores the mouse. |
@@ -140,8 +140,8 @@ made the 4x pixel art shimmer.
 | `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. Owns the river splash rings (`Splash(x, depth)`, called by `Script/WorldCoins.cs` only) and the night light columns (`WaterLight` nodes in group "water_lights"). |
 | `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
-| `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse holds 9 coins (1,1,1,5,5,5,10,10,25, total 63) in a round container (`PouchRadius` 60 around `PouchCenter`; coin centers stay within `PouchRadius - PurseRadius` 45). The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table or a Kababayan (recruit range), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
-| `Script/WorldCoins.cs` | Dropped coins in the world (`YSort/WorldCoins`). Ground coins fall, hop, flip and rest on the ground line (y = 64). Walking up to a coin picks it up for the pouch when the pouch has room: `TryWalkOver(playerX, playerDir)` takes the nearest ground coin within 22 px in front of the walking player, so a coin at the feet stays on the ground; `HasPickupNear(playerX)` reports a coin within 22 px. A coin dropped over the drawn river shape skips three times to the right on the water (each skip lower), then sinks and fades away. Each hit pushes the water springs (rows of springs per depth, like the prime31 2D water model, so the push spreads out as waves), throws up small foam droplets (1 px specks that fall back) and starts a flat ripple ring that spreads out on the surface. River effects draw on a child `RiverFx` at z_index 4 so they show above the dirt and water tiles. `ClearAll` removes dropped coins when the purse resets. |
+| `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse starts with 9 coins (1,1,1,5,5,5,10,10,25, total 63) and holds up to `PurseCapacity` 21 coins, packed in a round container (`PouchRadius` 60 around `PouchCenter`; coin radius `PurseRadius` 11 px, scaled down from 15, so coin centers stay within 49 and the hit test radius is 14). Pouch coin sprites scale with the radius: cell = `CoinCellPerPx` 2.8 x radius = 30.8 px (was 42 px); the held coin (44.8 px), box coin (36.4 px) and hand coin (42 px) keep their old size. Checked: open pouch shows 9 smaller coins with readable 1/5/10/25 digits. The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table or a Kababayan (recruit range), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
+| `Script/WorldCoins.cs` | Dropped coins in the world (`YSort/WorldCoins`). Ground coins fall, hop, flip and rest on the ground line (y = 64). A ground coin dropped while the pouch is full (21 coins; a coin held from the pouch counts as inside: `purseCoins.Count + 1 >= PurseCapacity`, passed to `Drop` as `fullPouch`) does not stay: on its ground hit it bounces off the ground (`CoinState.Bounce`) and hops over the bank into the river (first full water rows under it, `BounceDepth` 12 = depth 12; `BounceTime` 0.42 s, `BounceHeight` 24 world px). There it is a river coin: the release direction decides the skips (entry splash plus three skips, with the spout on the sink hit), and with no direction it sinks straight down with the ring and spout at the entry. With fewer than 21 coins in the pouch the coin stays on the ground as before. A new coin added to a full pouch (R key) uses `PopFromPlayer(value, bodyWorld)`: it starts on the player's body (the player origin) with an upward pop (`PopUp` 110 px/s) and a sideways speed (`PopSide` 22 px/s) that is left, right, or small toward the center (picked at random each time); it arcs up and then down to the ground line, and the ground hit bounces it into the river with `ToWater` set (straight sink, ring and spout at the entry, x = where it landed: about 13.6 px left or right of the player, or about 2-3 px off center for the center pop). It never flies from the pouch; the pouch has no coin to show for it. A coin heading for the water draws its sprite on `RiverFx` (above the player), with its shadow still on the ground layer. Checked at noon: R x12 from 9 coins stops at 21 (mixed 1/5/10/25 coins in the pouch); eight R presses at 21 give ring x values -12.8, 13.6, -3.4, -13.6, 13.6, 13.6, -2.1, -13.6 (depth 12, about 1.4 s after the key); frames show the coin pop up from the body, curve left above the head, land on the ground left of the player, drop into the bank and water, then the ring and spout. Checked at noon with real mouse drags: full pouch (9) straight ground drop at x 40 gives one ring at x 40, depth 12 (pouch 9 → 8); pouch with 8 gives no ring and the coin rests on the ground at x -40; reset (9) and a right flick gives rings at x 63.9 → 79.9 → 95.9 → 111.8 (depth 12 → 13.5). The ground and river coin sprite is drawn at `CoinSize` 8 world px per sheet cell (was 12; the coin art inside the 12 px cell is 8 x 9 px, so a coin is about 16 x 18 screen px at zoom 3, was 24 x 27). Walking up to a coin picks it up for the pouch while the pouch has room (under 21 coins): `TryWalkOver(playerX, playerDir)` takes the nearest ground coin within 22 px in front of the walking player, so a coin at the feet stays on the ground; `HasPickupNear(playerX)` reports a coin within 22 px. A coin dropped over the drawn river shape skips three times on the water in the throw direction (each skip lower), then sinks and fades away; a straight drop (no throw speed) does not skip and sinks straight down where it hit the water. The skip direction follows the mouse speed at release (`TrySkipDirection`): right skips right, left skips left, and the downward part sends the skips down-left, down or down-right toward the near bank (a deeper water row), clamped inside the river shape (`ClampToRiver`). An upward part never pulls the coin back to the far bank. With no left, right or downward part, or a raw release speed under 12 world px/s, there is no skip: the coin goes straight to the sink state at the entry point. Each hit splashes foam droplets (1 px specks that fall back) and a splash ring on the water at the landing point and depth. The sink hit (the last skip landing, or the entry point for a straight drop) also raises a little upward water spout at the coin, inside the ring: `SplashSpout`, a 2 px foam column (1 px tip, two short side stubs) that rises to 8 world px and falls back in 0.30 s, drawn on `RiverFx`. Checked at noon: straight drop, small drift and up-only give one ring at the entry (x 60, depth 24) and the coin sinks in place with the spout at the entry; right gives rings at x 60→76→92→108; a purse drag held still and released gives one ring; skip frames show the spout on the coin at the last landing (about 0.84 to 0.98 s after the drop), gone by 1.02 s while the coin still sinks. River effects draw on a child `RiverFx` at z_index 4 so they show above the dirt and water tiles. `ClearAll` removes dropped coins when the purse resets. |
 | `Script/HandCoins.cs` | Coin physics for the recruit hand (palm space: x = screen x, y = screen y / 0.62). Same rules as the store box coins (slide, coin hits, hop, flip, rest), with the palm ellipse rim (`PalmA` 96, `PalmB` 46 / 0.62) instead of the box walls. Used by `Purse`. |
 
 ### Box coin physics (`StoreTable`)
@@ -198,19 +198,24 @@ target. The pouch is already open beside the hand. E opens the hand panel (`Purs
   - Box: same as before. Exact price pays and locks the box; "Too much" can be sent back.
   - Recruit hand: same as before. Exact price pays, the newcomer takes the coins and joins.
   - Ground: a coin let go over the world becomes a world coin at the mouse point. It drops,
-    hops and rests on the ground line (y = 64). Walking up to a ground coin (within 22 px, in
+    hops and rests on the ground line (y = 64). Only while the pouch is full (no room, a held
+    coin from the pouch still counts as inside) a coin dropped on the ground bounces off the
+    ground and hops into the river (first full water rows under it); then the river rules
+    apply: it skips in the throw direction and sinks, or sinks straight down without one.
+    Walking up to a ground coin (within 22 px, in
     front of the walking player) hops it into the pouch (`WorldCoins.TryWalkOver`); the pouch
     shows its inside while the coin drops in. A coin at the player's feet stays on the ground.
-    A full pouch (9 coins) takes no more coins: the coin stays on the ground.
-  - River: a coin let go over the drawn river shape goes to the water. It skips three times to
-    the right on the water (lower each time). Each hit pushes the water springs (spring-based ripples, like the prime31 2D water model), throws up foam droplets and a flat ripple ring, then the coin sinks and fades away. It is
+    The pouch holds at most 21 coins (`PurseCapacity`). Only while the pouch is full
+    (21 coins) a coin dropped on the ground bounces into the river.
+  - River: a coin let go over the drawn river shape goes to the water. It skips three times in the throw direction: right (normal skip),
+    left, down-left, down or down-right (toward the near bank; lower each time), then the coin sinks and fades away. A straight drop (no throw speed) does not skip: the coin sinks straight down at the entry point, with the ring and the little upward foam spout there. Checked: rings for set throws land at x 60→76→92→108 (right), and a straight drop gives only the one ring at x 60; 60→44→28→12 (left), x 60 and depth 24→40→56→72 (down), and 60→71.3→82.6→93.9 with depth 24→35.3→46.6→57.9 (down-right); a real mouse flick left and down-right also skips that way. It is
     gone for good (until R in the table panel resets the purse test).
   - A coin let go over the table or hand panel (not the box or palm) goes back where it came
     from. A coin let go on the pouch (open mouth or shut sack) goes into the purse.
 - E order: open the table, open the recruit hand, else open the purse.
   The HUD hint uses the same order: the table's world prompt,
   "E: Pay 10 to recruit Kababayan", or "E: Open purse".
-- `R` in the table panel resets the 9-coin purse, the table and the hand, and clears dropped coins.
+- `R` adds one coin to the pouch (`AddRandomCoin`), its value picked at random from `AddCoinValues` (1, 5, 10, 25). It does not reset anything. It works with the loose purse open and in the world view (the pouch then shows its inside for 1.2 s while the coin falls in). When the pouch is full (21 coins) the new coin does not go in: it pops out of the player's body in a curve (up then down, to the left, to the right, or a bit toward the center, random each time), lands on the ground and bounces into the river (`Purse.PopCoinFromPlayer` → `WorldCoins.PopFromPlayer`). In the table panel R still resets the game; in the recruit hand it returns the hand coins (coins that do not fit fall at the player's feet and bounce into the river). Dropped coins on the pouch and walk-by pickups need room in the pouch (under 21 coins). Checked: 9 coins, R x12 gives 21 (mixed values); the pouch stays at 21 on each next R, and each pop coin makes one ring at depth 12: x -12.8, 13.6, -3.4, -13.6, 13.6, 13.6, -2.1, -13.6. The loose purse hint line reads "R: add 1 coin      E / Esc: close".
 
 ## Test subjects (NPC sprites and placeholder structure shapes)
 
@@ -372,9 +377,19 @@ screen-to-world steps (`dFdx` / `dFdy` of `world_pos`).
   `wind` 0.3, `grow = smoothstep(0, calm_band, d)` with `calm_band` 24 px,
   and the push is rounded to whole world px.
 - Splash rings (demo step 2): `splash_count` / `splash_data[8]` (x, depth,
-  age). Each ring is a flat ellipse: `r = 4 + age * 30`, band `1 - step(1.5,
-  abs(len(vec2(wx - x, (d - y) * 4)) - r))`, fading over 1.4 s; it also pushes
-  the mirror down by 2 px. Count is 0 until a script sends splashes.
+  age, life 1.4 s). Each ring is one thin ellipse and uses the perspective of
+  its own depth: `r = (4 + age * 30) * mix(size_far, size_near, persp)`,
+  `rd = vec2(wx - x, (d - y) / mix(flat_far, flat_near, persp))`, band
+  `1 - step(1.5, abs(length(rd) - r))`. This is the same thin geometry as the
+  first version (a thicker, rounder ring with an inner ring was tried and
+  rejected as too thick). Two small changes make the thin line easier to see
+  in daylight: the band keeps full strength for the first 35% of the life and
+  then fades to 0 at 1.4 s (earlier: linear fade), and the line mixes to
+  `foam_color` at 0.70 (earlier: `edge_color` at 0.55). The ring pushes the
+  mirror down by 2.4 px (earlier 2.0). Count is 0 until a script sends
+  splashes. Checked at noon: still at 0.47 s and 14 frames over 1.5 s show the
+  thin ring on each skip hit, spreading right and fading; it is visible in
+  the full frame.
 - Mirror (demo step 3): the scene `d` px above the far bank is sampled
   (squashed by `reflection_stretch`, 1 = true mirror), pushed by the offset
   and clamped above the surface. Sampled at once per world pixel.
@@ -587,11 +602,27 @@ Sky and weather are faked with two shaders (no textures, no particles):
   many columns carry drops and how strong the splashes are. The rain colour is
   `rain_color` x the scene tint, so it matches the light of the current time of
   day.
-- Rain darkens the whole scene through the same tint: `DayNightCycle` multiplies
-  the day/night tint by `lerp(white, (0.80, 0.84, 0.90), RainAmount)` before it
-  applies it. Rain therefore reaches the world canvas, the river
+- Rain changes the whole scene through the same tint: `DayNightCycle` multiplies
+  the day/night tint by `lerp(white, RainDarken.lerp(RainNight, nightness), RainAmount)`
+  before it applies it. Rain therefore reaches the world canvas, the river
   `ambient_tint`, the background, the sky colour and the rain at once. The rain
   eases in or out over 1.2 s (`RainFadeSeconds`).
+  - By day `RainDarken` = (0.80, 0.84, 0.90) darkens and cools the scene
+    (overcast sky).
+  - At night the rain factor is eased toward `RainNight` = (1.15, 1.10, 0.97):
+    it lifts red and green a little and keeps blue, instead of darkening the
+    already dark night tint (which turned the player and NPCs near the ground
+    line into near-silhouettes). The lift comes from `NightRainKeys` /
+    `NightnessAt(t)`: 1 at night (0.88 to 0.26 midnight), 0.8 in late night
+    (0.20), 0 from sunrise to sunset, 0.35 at dusk (0.80). So heavy rain at
+    night is only slightly brighter than a clear night and stays blue.
+  - Measured at 1920x1080, world area around the ground line, before -> after:
+    clear night unchanged (luminance 38.5); night + heavy rain 32.3 -> 42.1
+    (player area 33.0 -> 43.1), still below clear noon with heavy rain (142.8);
+    dusk + heavy rain 62.3 -> 69.4; noon + heavy rain and noon clear unchanged.
+    In the screenshots the Kababayan shirts, sleeves, faces and the player now
+    stand out from the fence and dirt at night in heavy rain; the sky, moon,
+    stars and river stay dark navy.
 - River ripples: the river shader (`World/Ilog`) also gets `rain` and
   `rain_time` from `DayNightCycle`. When it rains, drops keep landing on the
   water: many small flat pixel rings (an outer ring, then a softer inner ring),
@@ -632,8 +663,9 @@ What the tint covers, and why it lines up:
 - Coins, picking up coins, drops, the table panel and the recruit hand have no
   dependency on the tint; they keep working the same at any time of day.
 - Test hooks: call `SetTimeOfDay(t)` on `World/DayNight` to jump, or set
-  `DayLengthSeconds = 0` to hold one time. `TintAt(t)` returns the colour and
-  `StarsAt(t)` the star amount. `SetRain(amount)` and `RainTarget` set the rain;
+  `DayLengthSeconds = 0` to hold one time. `TintAt(t)` returns the colour,
+  `StarsAt(t)` the star amount and `NightnessAt(t)` the night share of the rain
+  factor. `SetRain(amount)` and `RainTarget` set the rain;
   `RainAmount` is the current value.
 
 ### Debug keys for day/night and rain
@@ -693,7 +725,6 @@ Do not turn on `snap_2d_vertices_to_pixel` together with transforms snap.
 - No jump, no pathfinding, no save/load, no combat balance.
 - The player can walk off the drawn map (the floor is an infinite line) and the camera has no limits.
 - Tree and Wall tile layers sit outside `YSort`, so the player always draws in front of them.
-- Kababayan 1–4 stand close, so their name labels overlap a bit.
 - The test river `Ilog` has no collision: it is a placeholder shape, not a
   painted tile layer. The player walks on the ground line y = 64, which is not
   tied to the top of the river shape.

@@ -4,10 +4,9 @@ using System.Collections.Generic;
 // Coins dropped from the purse into the world (Script/Purse.cs).
 // - Ground: the coin falls, bounces and rests where it lands; the walking player picks it up.
 // - River: the coin skips a few times on the water, then sinks and is gone.
-// Water: rows of springs across the river (like the prime31 2D water model). Each row is one depth,
-// so a coin dropped low in the river ripples low in the river. A hit pushes the springs down and
-// the push spreads out as waves. Each hit also throws up small foam droplets and a flat ripple
-// ring that spreads out on the water surface (drawn on RiverFx above the water tiles).
+// Water: every hit of a river coin throws up small foam droplets, and the river shader
+// (Script/Ilog.cs) draws the splash ring on the water at the coin's depth. This node does
+// not draw rings or wave lines itself any more, so there are no double rings.
 // This node draws in world pixels. The river has z_index 3, so anything below its top edge
 // is hidden by the water (the sinking coin).
 public partial class WorldCoins : Node2D
@@ -33,18 +32,10 @@ public partial class WorldCoins : Node2D
     private const float SurfaceLift = 1.5f; // coin center above the waterline
     private const float SinkTime = 0.45f; // seconds to sink under the water
     private const float SinkDepth = 10f; // world px
-
-    private const float WaveStep = 4f; // world px between springs in one row
-    private const float WaveRowGap = 6f; // world px between depth rows
-    private const float WaveStiffness = 260f; // pulls each spring back to flat
-    private const float WaveDamping = 1.8f; // slows the springs down
-    private const float WaveSpread = 500f; // passes the motion to the next spring
-    private const float WaveMaxHeight = 4f; // world px
-    private const float WaveSubStep = 1f / 120f; // seconds per spring step (stable)
+    private const float DepthStep = 6f; // world px: a coin's depth is snapped to this step
 
     private const float DropGravity = 260f; // world px/s² for splash droplets
     private const float DropTime = 0.5f; // seconds a splash droplet lives
-    private const float RingTime = 0.7f; // seconds a splash ring takes to spread out and fade
 
     // Pixel coin sprite sheet: 4 rows (1, 5, 10, 25) x 8 spin frames, 12x12 px cells.
     private const string CoinSheetPath = "res://Assets/From_Aseprite/coins-spin.png";
@@ -61,14 +52,6 @@ public partial class WorldCoins : Node2D
         public Vector2 Vel;
         public float Life;
         public float FloorY; // water level where the droplet falls back in
-    }
-
-    // A flat ripple ring that spreads out on the water surface from a hit.
-    private sealed class SplashRing
-    {
-        public float X;
-        public float Y;
-        public float Life;
     }
 
     private sealed class DroppedCoin
@@ -91,30 +74,36 @@ public partial class WorldCoins : Node2D
 
     private readonly List<DroppedCoin> coins = new();
     private readonly List<SplashDrop> drops = new();
-    private readonly List<SplashRing> rings = new();
     private Polygon2D river;
+    private Ilog riverIlog;
+    private float riverTop; // world y of the river's top edge (far bank)
     private Node2D riverFx;
     private Texture2D coinSheet;
-
-    private float[][] waveH = System.Array.Empty<float[]>(); // [row][spring] height, world px (down is +)
-    private float[][] waveV = System.Array.Empty<float[]>(); // [row][spring] speed, world px/s
-    private float waveX0; // world x of spring 0
-    private float waveTop; // world y of row 0 (river top)
-    private float waveTimer;
 
     public override void _Ready()
     {
         river = GetNodeOrNull<Polygon2D>(RiverPath);
+        riverIlog = river as Ilog;
+        riverTop = float.MaxValue;
+        if (river != null && river.Polygon != null)
+        {
+            Transform2D xf = river.GlobalTransform;
+            foreach (Vector2 p in river.Polygon)
+                riverTop = Mathf.Min(riverTop, (xf * p).Y);
+        }
+        else
+        {
+            riverTop = 0f;
+        }
+
         coinSheet = GD.Load<Texture2D>(CoinSheetPath);
         TextureFilter = TextureFilterEnum.Nearest;
 
-        // River coins and water waves draw above the dirt, river and grass tiles (z_index 4),
+        // River coins and foam droplets draw above the dirt, river and grass tiles (z_index 4),
         // so the skips show; the sinking coin fades out as it goes under.
         riverFx = new Node2D { Name = "RiverFx", ZIndex = 4, TextureFilter = TextureFilterEnum.Nearest };
         AddChild(riverFx);
         riverFx.Draw += DrawRiverFx;
-
-        InitWaves();
     }
 
     private void Redraw()
@@ -197,17 +186,11 @@ public partial class WorldCoins : Node2D
         return true;
     }
 
-    // Remove all dropped coins, flatten the water and clear the splash effects (purse reset).
+    // Remove all dropped coins and clear the foam droplets (purse reset).
     public void ClearAll()
     {
         coins.Clear();
         drops.Clear();
-        rings.Clear();
-        for (int r = 0; r < waveH.Length; r++)
-        {
-            System.Array.Clear(waveH[r], 0, waveH[r].Length);
-            System.Array.Clear(waveV[r], 0, waveV[r].Length);
-        }
         Redraw();
     }
 
@@ -229,7 +212,7 @@ public partial class WorldCoins : Node2D
     }
 
     // True when the world point is over the drawn river.
-    // surfaceY is the water row under the point (snapped to the depth rows).
+    // surfaceY is the water row under the point (snapped to the depth steps).
     private bool InRiver(Vector2 worldPoint, out float surfaceY)
     {
         surfaceY = 0f;
@@ -247,63 +230,16 @@ public partial class WorldCoins : Node2D
         }
 
         if (!Geometry2D.IsPointInPolygon(worldPoint, points)) return false;
-        float row = Mathf.Round((worldPoint.Y - top) / WaveRowGap) * WaveRowGap + top;
+        float row = Mathf.Round((worldPoint.Y - top) / DepthStep) * DepthStep + top;
         surfaceY = Mathf.Clamp(row, top, bottom);
         return true;
     }
 
-    // Make the water rows across the river, from its left to right edge and top to bottom.
-    private void InitWaves()
-    {
-        if (river == null || river.Polygon == null || river.Polygon.Length < 3) return;
-
-        Transform2D xf = river.GlobalTransform;
-        float minX = float.MaxValue;
-        float maxX = float.MinValue;
-        float top = float.MaxValue;
-        float bottom = float.MinValue;
-        foreach (Vector2 p in river.Polygon)
-        {
-            Vector2 g = xf * p;
-            minX = Mathf.Min(minX, g.X);
-            maxX = Mathf.Max(maxX, g.X);
-            top = Mathf.Min(top, g.Y);
-            bottom = Mathf.Max(bottom, g.Y);
-        }
-
-        int n = Mathf.CeilToInt((maxX - minX) / WaveStep) + 1;
-        int rows = Mathf.CeilToInt((bottom - top) / WaveRowGap) + 1;
-        waveX0 = minX;
-        waveTop = top;
-        waveH = new float[rows][];
-        waveV = new float[rows][];
-        for (int r = 0; r < rows; r++)
-        {
-            waveH[r] = new float[n];
-            waveV[r] = new float[n];
-        }
-    }
-
-    // Push the water down at a world x and depth. speed: how hard the coin hits (world px/s).
-    // The rows above and below get half the push, so the splash has some depth. The hit also
-    // throws up foam droplets and starts a flat ripple ring on the surface.
+    // A coin hits the water at a world x and depth. speed: how hard the coin hits (world px/s).
+    // The hit throws up foam droplets and starts a splash ring in the river shader at the
+    // coin's depth below the far bank (Script/Ilog.cs).
     private void Splash(float worldX, float waterY, float speed)
     {
-        if (waveH.Length == 0) return;
-        int row = Mathf.Clamp(Mathf.RoundToInt((waterY - waveTop) / WaveRowGap), 0, waveH.Length - 1);
-        for (int r = row - 1; r <= row + 1; r++)
-        {
-            if (r < 0 || r >= waveH.Length) continue;
-            float rowScale = r == row ? 1f : 0.5f;
-            int center = Mathf.RoundToInt((worldX - waveX0) / WaveStep);
-            for (int i = center - 3; i <= center + 3; i++)
-            {
-                if (i < 0 || i >= waveH[r].Length) continue;
-                float falloff = 1f - Mathf.Abs(i - center) / 4f;
-                waveV[r][i] += speed * falloff * rowScale;
-            }
-        }
-
         float level = waterY - SurfaceLift;
         int count = Mathf.Clamp(Mathf.RoundToInt(speed / 9f), 4, 10);
         for (int i = 0; i < count; i++)
@@ -317,67 +253,10 @@ public partial class WorldCoins : Node2D
                 FloorY = level
             });
         }
-        rings.Add(new SplashRing { X = worldX, Y = level });
-    }
 
-    // Move the springs. True while the water is still moving.
-    private bool StepWaves(float dt)
-    {
-        if (waveH.Length == 0) return false;
-
-        waveTimer += dt;
-        while (waveTimer >= WaveSubStep)
-        {
-            waveTimer -= WaveSubStep;
-            for (int r = 0; r < waveH.Length; r++) StepRow(waveH[r], waveV[r]);
-        }
-
-        for (int r = 0; r < waveH.Length; r++)
-        {
-            for (int i = 0; i < waveH[r].Length; i++)
-            {
-                if (Mathf.Abs(waveH[r][i]) > 0.01f || Mathf.Abs(waveV[r][i]) > 0.01f) return true;
-            }
-        }
-        return false;
-    }
-
-    // One physics step for one row of springs.
-    private static void StepRow(float[] h, float[] v)
-    {
-        int n = h.Length;
-        for (int i = 0; i < n; i++)
-        {
-            float left = i > 0 ? h[i - 1] : h[i];
-            float right = i < n - 1 ? h[i + 1] : h[i];
-            float accel = -WaveStiffness * h[i] - WaveDamping * v[i]
-                + WaveSpread * (left + right - 2f * h[i]);
-            v[i] += accel * WaveSubStep;
-        }
-        for (int i = 0; i < n; i++)
-        {
-            h[i] = Mathf.Clamp(h[i] + v[i] * WaveSubStep, -WaveMaxHeight, WaveMaxHeight);
-        }
-    }
-
-    // Draw the water lines where they are moving, one line per depth row.
-    private void DrawWaves(CanvasItem target)
-    {
-        for (int r = 0; r < waveH.Length; r++)
-        {
-            float rowY = waveTop + r * WaveRowGap;
-            float[] h = waveH[r];
-            for (int i = 0; i < h.Length - 1; i++)
-            {
-                float a = Mathf.Max(Mathf.Abs(h[i]), Mathf.Abs(h[i + 1]));
-                if (a < 0.05f) continue;
-
-                Vector2 p0 = new Vector2(waveX0 + i * WaveStep, rowY + h[i]);
-                Vector2 p1 = new Vector2(waveX0 + (i + 1) * WaveStep, rowY + h[i + 1]);
-                float alpha = Mathf.Clamp(a / 1.5f, 0f, 1f) * 0.85f;
-                target.DrawLine(p0, p1, new Color(0.80f, 0.95f, 0.96f, alpha), 0.8f);
-            }
-        }
+        // The river's own shader draws the splash ring at the coin's depth below the far bank.
+        if (riverIlog != null)
+            riverIlog.Splash(worldX, waterY - riverTop);
     }
 
     public override void _Process(double delta)
@@ -417,15 +296,6 @@ public partial class WorldCoins : Node2D
             if (dp.Life >= DropTime || dp.Pos.Y > dp.FloorY + 1f) drops.RemoveAt(i);
             changed = true;
         }
-
-        for (int i = rings.Count - 1; i >= 0; i--)
-        {
-            rings[i].Life += dt;
-            if (rings[i].Life >= RingTime) rings.RemoveAt(i);
-            changed = true;
-        }
-
-        if (StepWaves(dt)) changed = true;
 
         if (changed) Redraw();
     }
@@ -502,29 +372,10 @@ public partial class WorldCoins : Node2D
         }
     }
 
-    // River coins, splash effects and water waves, drawn on riverFx above the water tiles.
+    // River coins and foam droplets, drawn on riverFx above the water tiles.
+    // The splash rings are drawn by the river shader (Shaders/ilog_water.gdshader).
     private void DrawRiverFx()
     {
-        // Splash rings: flat pixel rings that spread out on the surface and fade.
-        foreach (SplashRing ring in rings)
-        {
-            float p = Mathf.Clamp(ring.Life / RingTime, 0f, 1f);
-            float rx = Mathf.Lerp(2.5f, 15f, p);
-            float ry = rx * 0.28f;
-            Color col = new Color(0.80f, 0.95f, 0.96f, (1f - p) * 0.85f);
-            const int Seg = 14;
-            Vector2 prev = Vector2.Zero;
-            for (int s = 0; s <= Seg; s++)
-            {
-                float a = Mathf.Tau * s / Seg;
-                Vector2 pt = new Vector2(Mathf.Floor(ring.X + Mathf.Cos(a) * rx) + 0.5f, Mathf.Floor(ring.Y + Mathf.Sin(a) * ry) + 0.5f);
-                if (s > 0) riverFx.DrawLine(prev, pt, col, 0.9f);
-                prev = pt;
-            }
-        }
-
-        DrawWaves(riverFx);
-
         // Splash droplets: small foam pixels that pop up, fall back and fade.
         foreach (SplashDrop dp in drops)
         {

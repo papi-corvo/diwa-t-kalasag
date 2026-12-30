@@ -1271,18 +1271,34 @@ sources/0 = SubResource("TileSetAtlasSource_ddf65")
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ilog"]
 shader = ExtResource("8_water")
 shader_parameter/surface_y = 89.0
-shader_parameter/depth_range = 44.0
-shader_parameter/reflection_depth = 48.0
+shader_parameter/flow_time = 0.0
 shader_parameter/pixel_size = 1.0
-shader_parameter/wave_strength = 1.8
-shader_parameter/wave_speed = 0.8
-shader_parameter/current_speed = 8.0
-shader_parameter/streak_strength = 0.45
-shader_parameter/reflectivity = 0.82
-shader_parameter/sparkle_strength = 0.5
-shader_parameter/shallow_color = Color(0.18, 0.47, 0.43, 1)
-shader_parameter/deep_color = Color(0.05, 0.21, 0.21, 1)
+shader_parameter/splash_count = 0
+shader_parameter/splash_data = PackedVector3Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/light_count = 0
+shader_parameter/light_data = PackedVector4Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/light_tint = PackedVector3Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/rain = 0.0
+shader_parameter/rain_time = 0.0
+shader_parameter/ripple_density = 0.55
+shader_parameter/ripple_strength = 0.85
+shader_parameter/ripple_distort = 1.5
+shader_parameter/reflection_stretch = 1.0
+shader_parameter/reflectivity = 0.55
+shader_parameter/deep_fade = 0.6
+shader_parameter/fade_depth = 90.0
+shader_parameter/water_color = Color(0.23, 0.33, 0.33, 1)
+shader_parameter/deep_color = Color(0.08, 0.13, 0.17, 1)
+shader_parameter/edge_color = Color(0.62, 0.74, 0.7, 1)
 shader_parameter/foam_color = Color(0.8, 0.95, 0.96, 1)
+shader_parameter/ambient_tint = Vector4(1, 1, 1, 1)
+shader_parameter/wind = 0.3
+shader_parameter/amplitude = Vector2(5, 3)
+shader_parameter/ripple_size = Vector2(28, 3)
+shader_parameter/current_speed = 8.0
+shader_parameter/anim_fps = 60.0
+shader_parameter/calm_band = 24.0
+shader_parameter/glint_amount = 0.35
 
 [node name="World" type="Node2D" unique_id=1983923238 node_paths=PackedStringArray("FPS")]
 script = ExtResource("1_ddf65")
@@ -1352,8 +1368,8 @@ shape = SubResource("WorldBoundaryShape2D_emx41")
 [node name="Ilog" type="Polygon2D" parent="." unique_id=1707737695]
 z_index = 3
 material = SubResource("ShaderMaterial_ilog")
-position = Vector2(273.50012, 146.00002)
-scale = Vector2(15.793751, 1.1399999)
+position = Vector2(272.00003, 146.00002)
+scale = Vector2(15.812501, 1.1399999)
 polygon = PackedVector2Array(-80, -50, -0.18106079, -50.000008, 80, -50, 80, -0.8114166, 80, 50, 0.021961212, 50, -80, 50, -79.99999, -0.09486389)
 script = ExtResource("9_ilog")
 

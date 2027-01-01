@@ -1,6 +1,6 @@
 # Diwa't Kalasag — Project Notes
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ## What the game is
 
@@ -34,8 +34,8 @@ Setting rules:
 | A | Walk left (`Left`) |
 | D | Walk right (`Right`) |
 | Shift | Sprint (`Sprint`), 85 px/s instead of 50 px/s |
-| E | Interact: open the store table panel near the table; else open the recruit hand panel near a Kababayan; else open the purse alone. E also closes an open panel or purse (`Interact`). Ground coins need no key: the player picks them up by walking up to them |
-| Left mouse | Click the shut pouch to open it alone; click the X on the open pouch to shut it; drag coins |
+| E | Interact: open the store table panel near the table; else the nearest of the recruit hand, the teach menu and the craft menu (`TestSubjects.ActionNear`: Kababayan, teachable joined Kababayan, craft stone by the Siga); else open the purse alone. E also closes an open panel or purse (`Interact`). Ground coins need no key: the player picks them up by walking up to them |
+| Left mouse | Click the shut pouch to open it alone; click the X on the open pouch to shut it; drag coins. In the craft and teach menus click a row; in Panday click or Space to strike; in Paghasa hold the button on the blade and drag left and right; in Paninimbang the mouse moves the finger under the spear |
 | R | Reset the table/hand test; in the table panel it also resets the purse and clears dropped coins |
 | Esc | Close the open panel or purse (`ui_cancel`); otherwise quit with QuickExit |
 | Q or Esc | Quit the game (`QuickExit`) — Esc does not quit while a panel or the purse is open |
@@ -102,15 +102,17 @@ World (Node2D, Script/World.cs)
 │     ├─ BahayKubo (StructureTest, Kind 2, blueprint)
 │     ├─ Bukid     (StructureTest, Kind 3, blueprint)
 │     ├─ Bakod     (StructureTest, Kind 4, blueprint)
+│     ├─ Pandayan  (StructureTest, Kind 5, blueprint)
 │     ├─ Kababayan1..4 (NpcTest, Kababayan)
-│     └─ Guardia1 (NpcTest, Guardia, patrols both sides: x 64..564)
+│     └─ Guardia1 (NpcTest, Guardia, patrols both sides: x 64..632)
 └─ HUD (CanvasLayer, layer 2)
    ├─ FPS  (Label, top-left, "FPS: 60")
    ├─ Info (Label, under FPS, "Ani: N")
    ├─ Hint (Label, bottom-left, "E: recruit Kababayan")
    ├─ Labels (Control, Script/WorldLabels.cs: place names, NPC role names, "!")
    ├─ Debug (Control, Script/DebugControls.cs: day/night + rain test panel and keys; drawn under the purse panels)
-   └─ Purse (Control, Script/Purse.cs: store table prompt, panel, purse — drawn over Labels and Debug)
+   ├─ Purse (Control, Script/Purse.cs: store table prompt, panel, purse — drawn over Labels and Debug)
+   └─ Craft (Control, Script/UI/CraftPanel.cs: craft menu, teach menu, Panday/Paghasa/Paninimbang minigames — drawn over Purse)
 ```
 
 ### Player — `Scene/test_player.tscn`
@@ -133,14 +135,22 @@ made the 4x pixel art shimmer.
 | `Script/PLayerMovement.cs` | Player movement (speed 50, sprint 85), accel/decel glide to stop, gravity, sprite flip, idle/walk animation, QuickExit quit. `Frozen = true` while the HUD table panel is open: no walking, and Esc does not quit. |
 | `Script/WorldLabels.cs` | HUD text for world things, drawn in screen pixels (sharp at any zoom) with a dark outline: place names from `Structure.LabelText` at `Structure.LabelAnchor`, NPC role names from `Npc.RoleName` at `Npc.LabelAnchor`, and the "!" mark while `Npc.MarkVisible` at `Npc.MarkAnchor`. The world `Name` Labels in the prefabs are hidden; `mouse_filter` is Ignore so the purse still gets mouse input. `HUD/Labels` comes before `HUD/Purse`, so the open table panel covers the labels behind it. Labels never stack: place labels keep their anchors; an NPC label that would touch a place label, the table prompt (`Purse.PromptRect`) or an already placed NPC label moves up one row (`WorldLabels.RowGap` 7 px, up to 6 rows), keeping its own X. NPC labels are placed left to right, so four Kababayan names alternate two rows. Font, colour and outline are unchanged. Checked with screenshots: 4 Kababayan in two rows; Guardia label two rows above the table prompt while Guardia passes the table; Manggagawa label one row above `Bukid (blueprint)` while building. |
 | `Script/World.cs` | Sets the `HUD/FPS` label text each frame. |
-| `Script/DayNightCycle.cs` | Day/night tint on `World/DayNight` (CanvasModulate) over a 240 s day (4 min, `DayLengthSeconds`; was 60 s), plus the weather: sets the tint on the world canvas, the river `ambient_tint`, the Background layers, the viewport clear colour, the Sky layer (`sky_color`, `sky_top_color`, `cloud_color`, `time_of_day`, `star_amount`) and the Rain layer (`rain`, `tint`, `hit_count`/`hit_data` for rain splashes on the player, NPCs and store table). Rain eases in and out and darkens the same tint. `SetTimeOfDay(t)`, `SetRain(amount)`, `TintAt(t)`, `SkyAt(t)`, `StarsAt(t)`. |
+| `Script/DayNightCycle.cs` | Day/night tint on `World/DayNight` (CanvasModulate) over a 240 s day (4 min, `DayLengthSeconds`; was 60 s), plus the weather: sets the tint on the world canvas, the river `ambient_tint`, the Background layers, the viewport clear colour, the Sky layer (`sky_color`, `sky_top_color`, `cloud_color`, `time_of_day`, `star_amount`) and the Rain layer (`rain`, `tint`, `hit_count`/`hit_data` for rain splashes on the player, NPCs and store table). Rain eases in and out and darkens the same tint. `SetTimeOfDay(t)`, `SetRain(amount)`, `TintAt(t)`, `SkyAt(t)`, `StarsAt(t)`. Raises `GameEvents.DayAdvanced(day)` on each midnight wrap while the cycle runs (`Day` starts at 1). |
 | `Script/DebugControls.cs` | Debug keys on `HUD/Debug` for the day/night and rain test: 1–8 jump to a time of day and hold it, 0 runs the cycle again, T cycles the rain Off → Light → Heavy, H shows or hides the panel. The panel is drawn top right in screen pixels and ignores the mouse. |
-| `Script/TestSubjects.cs` | Test bed logic: finds the nearest Kababayan in 42 px (`RecruitTarget`, the arrow follows it), gives jobs, counts Ani, updates `HUD/Info` and `HUD/Hint` ("E: Pay 10 to recruit Kababayan", hidden while the purse panel is open). Recruiting goes through the hand coin panel: `Purse.OpenRecruit` opens it, and `Recruit(npc)` runs after the price is paid (`RecruitPrice` 10). Also `PlayerOffsetFrom` and `NpcGapAhead` for NPC reactions and spacing. |
-| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod, Guardia). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Guardia patrols the whole village: from 64 (left of Siga) to 564 (right of Bakod) at 16 px/s and pauses 0.5–1.1 s at each end. Shapes, tools (and the Guardia rifle) and shadow are set in code. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
-| `Script/Structure.cs` | One structure with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod) and state Blueprint → Building → Built. Build bar, collision. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`. |
+| `Script/TestSubjects.cs` | Scene hub for the village: places the base, draws the craft stone at Siga x − 16 (13 px wide stone with an iron bar, kept left of the Siga art; range 18 px, `StoneX`, `StoneNear`), finds the nearest unjoined Kababayan in 42 px (`RecruitTarget`, the arrow follows it) and the nearest joined free Kababayan with something to learn (`TeachTarget`), picks the nearest E action in reach (`ActionNear`: Recruit, Teach or Craft; the stone wins when the player is closer to it than to any Kababayan, so prompts do not fight; `ActionNpc` is the Kababayan for recruit or teach), updates `HUD/Info` (`Ani` from `VillageState`) and `HUD/Hint` (E: table, then the nearest of recruit "E: Pay 10 to recruit Kababayan", teach "E: Turuan ang Kababayan" and stone "E: Gawa ng kagamitan", then the tool hint from `JobBoard.MissingHint()` or "E: Open purse"). The hint is hidden while the purse or the craft panel is open. Gives player actions to the rules: `Recruit` (joins, then job or idle), `OnJobDone`, `OpenCraft`, `OpenTeach`, `CloseCraft`, `BeginLesson`, `EndLesson`, `FinishCraft` (pays the cost from the purse, adds the copy to the rack, learns or teaches it, raises the events, lets a taught villager take the copy at once). Pandayan copies (plan 3.6): `CanRequestCopy(tool)` (Pandayan built and a free villager knows the tool), `RequestCopy(tool)` (adds to the `ToolWorkshop` copy queue), `UpdatePandayan(dt)` every physics frame: one villager at a time, the first free villager who knows the next queued tool walks to the forge (`Npc.StartCopy`, stand x = Pandayan x - 30), works `ToolDef.CopySeconds` (20 s), then the cost is paid when the purse can pay, the copy goes to the rack, `ToolCrafted(tool, false)` is raised and the villager is free again (`jobs.AssignOrIdle`). A copying villager is not free, not a teach target and not a copy worker for another request. Also `PlayerOffsetFrom` and `NpcGapAhead`. Probe hooks: `DebugState()` (Ani, day, coins, panel open, recipes, rack, `copyQueue`, `copy` worker/progress, place states, NPC role/target/joined/knows), `DebugOpenCraft`, `DebugOpenTeach`, `DebugPickTool(index)` (tool table index), `DebugSkipMinigame(ok)`, `DebugRequestCopy(index)`, `DebugAddCoin(value)` (puts a coin of that value in the purse; `Purse.DebugAddCoin`). |
+| `Script/Systems/GameEvents.cs` | Static C# events between the rules, scene nodes and HUD: `JobStarted(npc, place)`, `StructureBuilt(place)`, `DayAdvanced(day)`, `PlayerLearned(tool)`, `ToolCrafted(tool, byHand)`, `VillagerTaught(npc, tool)`, `ToolReserved(tool, npc)`. Listeners subscribe in `_Ready` and unsubscribe in `_ExitTree`. New events arrive with the phase that first raises them. |
+| `Script/Systems/VillageState.cs` | Plain C# village rule state: `Ani`, `AddAni(amount)`, and `Calendar`. Tools, coins summary, known places and the save view join with their phases. |
+| `Script/Systems/Calendar.cs` | Plain C# calendar: `Day` (starts at 1), `OnDayAdvanced(day)` from `GameEvents.DayAdvanced`. Raid days and the Bantayan warning join in phase 2. |
+| `Script/Systems/JobBoard.cs` | Plain C# job list: `TryAssign(npc)` in order blueprint → Manggagawa, built Bukid → Magsasaka, built Bantayan → Tanod. A job opens only when the work has a tool in `ToolDefs`, the villager knows it (`Knowledge`) and the rack has one; if not, the next job is tried. Takes the tool (`npc.HoldTool`), raises `ToolReserved` and `JobStarted`. `AssignOrIdle` returns the held tool to the rack, assigns the next job or makes him idle. `MissingHint()` gives the plan 3.7 hint ("Walang marunong ng Pukpok. Turuan ang Kababayan." / "Kailangan ng Pukpok. Gawa sa Siga."). |
+| `Script/Data/ToolDefs.cs` | Tool table: `ToolId` (Pukpok, Asarol, Sibat), `ToolDef` (name, coin cost, work role, empty ingredient list ready for materials, copy time), `Ingredient`. Table (phase 1b): Pukpok (cost 5, Manggagawa, copy 20 s), Asarol (cost 5, Magsasaka, copy 20 s), Sibat (cost 8, Tanod, copy 20 s). |
+| `Script/Systems/ToolWorkshop.cs` | Plain C# tool rack at the Siga: `Count`, `Has`, `Add`, `Take`, `Return`. Also the Pandayan copy queue: `CopyQueue`, `CopyQueueCount`, `HasCopyWaiting`, `NextCopy`, `EnqueueCopy`, `TakeCopy`. |
+| `Script/Systems/Knowledge.cs` | Plain C# knowledge: what the player knows (`PlayerKnows`, `PlayerLearn`) and what each villager knows (`Knows`, `Teach`, `Count`), one lesson at a time (`LessonNpc`, `BeginLesson`, `EndLesson`), `HasSomethingToTeach`, `CanTeach`, max 3 tools per villager. |
+| `Script/UI/CraftPanel.cs` | `HUD/Craft` (`Control`, added after `Purse` in `world.tscn`): craft menu ("Gawa Pukpok (5)"; with a built Pandayan also "Ipagawa Pukpok (5)" for each tool a free villager knows), teach menu ("Turuan: Pukpok (5)"), click a row, grey when the purse cannot pay, notice line ("Ipapagawa: Pukpok.", "Kulang ang barya..."), panel grows taller when the menu has many rows (up to 6 rows), `E / Esc` close handled by `Purse`. `CraftGame` base draws the wooden frame, title, progress pips, message line, success line ("Nagawa!" + "Alam mo: Pukpok" or "Alam: Pukpok") and closes 1.2 s after the win; pointer hooks `PointerDown/Up/Move`; `DebugCoolOut` does nothing when a game has no misses. `PandayGame` (Pukpok): anvil with glowing iron bar (cools with misses), timing bar with soft and perfect zone, marker sweep 240 px/s; click or Space strikes; 3 good hits make the hammer, 3 misses cool the iron out and the same game restarts free. `PaghasaGame` (Asarol): hold the left button on the blade and drag it left and right across the whetstone; a one-way drag of 40 px or more is one stroke, shorter drags do nothing; 6 strokes make the hoe; mouse only (Space does nothing), no misses. `PaninimbangGame` (Sibat): the mouse moves the finger along the shaft of the spear; further from the hidden balance point the spear tilts more; 14 px or closer fills the bar over 2.5 s in total to make the spear; no pips, own hold bar, no misses. Takes the mouse only while open; freezes the player. |
+| `Script/Npc.cs` | One NPC with a role (Kababayan, Manggagawa, Magsasaka, Tanod, Guardia). Horizontal walking only, eases to a stop at the goal; Kababayan paces 6–12 px to either side of home and pauses 1.2–1.9 s at patrol ends. Guardia patrols the whole village: from 64 (Siga x - 96) to 632 (right edge of the last place, Pandayan, + 20) at 16 px/s and pauses 0.5–1.1 s at each end. Both ends come from `TestSubjects` (`GuardPatrolLeftX`, `GuardPatrolRightX`), so they follow the base and the fence. Shapes, tools (and the Guardia rifle) and shadow are set in code. The tool look comes from `Npc.Tool` (a `ToolId?` from the rack), not from the role; the Guardia keeps his rifle. `Joined` (set by `Join()` after the paid recruit), `IsFree` (joined, idle, not watching, not making a copy) and `Watching` (lesson: walks to `TestSubjects.WatchStandX` beside the craft stone, faces the player, `Cheer()` hops on a good strike) model the villager states. Pandayan copies: `CopyTool` (a `ToolId?` from `StartCopy(tool, standX)`), `CopyAtStand`, `Copying`; `DoCopy` walks to the forge stand, faces the forge and works (body dip) until `StopCopy()`. The `Name` label is hidden; `RoleName`, `LabelAnchor`, `MarkVisible` and `MarkAnchor` feed `WorldLabels` (role name and "!"). Notices the player, hops and shows a "!" on job changes, and keeps 11 px behind other NPCs. |
+| `Script/Structure.cs` | One place with a kind (Siga, Bantayan, BahayKubo, Bukid, Bakod, Pandayan) and state Blueprint → Building → Built. Build bar, collision. Look drawn in code (`_Draw`): Siga campfire (stones, logs, flame), Bantayan watchtower (posts, deck, ladder, roof), Bahay Kubo nipa hut (posts, bamboo wall, door, window, roof), Bukid field (soil, rice shoots), Bakod bamboo fence (rails, posts), Pandayan forge and workbench (four posts, open thatch shed roof, stone forge with embers, anvil on a stump, hanging tools; 40x40). A blueprint draws the same main shape in see-through blue; detail parts show when built. The `Name` label is hidden; `LabelText` / `LabelAnchor` give the text and world point for `WorldLabels`; `Width` / `Height` give the footprint. Raises `GameEvents.StructureBuilt` when it reaches Built. |
 | `Script/Ilog.cs` | Tool script on `Ilog`. Sets the shader `surface_y` to the top edge of the drawn water shape, so the river can be moved, scaled or reshaped. Owns the river splash rings (`Splash(x, depth)`, called by `Script/WorldCoins.cs` only) and the night light columns (`WaterLight` nodes in group "water_lights"). |
 | `Script/StoreTable.cs` | Store table, world side: a small side-view table (32x13 world px) with a payment box at `world.tscn` position (100, 64), drawn in code. `PlayerNear` is true when the player is within `InteractRange` (28 world px). `PromptScreenPos()` gives the screen point at the top middle of the world box; the HUD draws the interaction label there. It hides while the panel is open. Holds the box coins, `Price` (12), `InBoxTotal`, `Paid` signal; the world box frame turns green when paid. Also owns the HUD panel layout in screen pixels (set by `Purse.SetScreenSize`): `PanelRect`, `TableOrigin`, the isometric mapping (`PlaneToScreen`, `BoxToScreen`, `ScreenToBoxFloor`, `ScreenDeltaToBoxDelta`) and the coin physics. |
-| `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse starts with 9 coins (1,1,1,5,5,5,10,10,25, total 63) and holds up to `PurseCapacity` 21 coins, packed in a round container (`PouchRadius` 60 around `PouchCenter`; coin radius `PurseRadius` 11 px, scaled down from 15, so coin centers stay within 49 and the hit test radius is 14). Pouch coin sprites scale with the radius: cell = `CoinCellPerPx` 2.8 x radius = 30.8 px (was 42 px); the held coin (44.8 px), box coin (36.4 px) and hand coin (42 px) keep their old size. Checked: open pouch shows 9 smaller coins with readable 1/5/10/25 digits. The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table or a Kababayan (recruit range), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
+| `Script/Purse.cs` | Purse, store table and recruit hand, HUD side: a `Control` on `HUD` (`world.tscn`), drawn in screen pixels so all text is sharp. The purse is always on the left edge as a Filipino abaca (sako) drawstring pouch, drawn in code: weave dashes, a banig woven band (rust with cream stitches), a rolled hem, gathered folds, and a braided cord with a gold knot and two tassels. Shut, it is a tied sack that swells with the coins in it. Open, its mouth shows the inside and the coins. The purse starts with 9 coins (1,1,1,5,5,5,10,10,25, total 63) and holds up to `PurseCapacity` 21 coins, packed in a round container (`PouchRadius` 60 around `PouchCenter`; coin radius `PurseRadius` 11 px, scaled down from 15, so coin centers stay within 49 and the hit test radius is 14). Pouch coin sprites scale with the radius: cell = `CoinCellPerPx` 2.8 x radius = 30.8 px (was 42 px); the held coin (44.8 px), box coin (36.4 px) and hand coin (42 px) keep their old size. Checked: open pouch shows 9 smaller coins with readable 1/5/10/25 digits. The coins fall with gravity, collide as circles (three passes), bounce and slide on the round cloth wall, pile on the cloth or on each other, hop in Z and settle facing the player; a coin that loses its support falls again. Opening the pouch jostles the coins so they resettle. The pouch opens by itself near the table, a Kababayan or the craft stone (`hub.ActionNear`), and shows its inside for 1.2 s after a walk-by pickup hops in (`PouchPeekTime`). Shut, click the sack or press E with nothing else in reach to open it alone (loose purse mode, player frozen); the X badge at the top right, E or Esc shuts it. Near the table it draws "E: Pay at the table" over the world box; E opens the table panel on the right (top-down isometric table and box) with the pouch open. Drag a coin from the pouch into the box; the mouse speed at release becomes the throw. Drag a box coin back to the pouch. Exact price pays (`Paid` signal), overpay shows "Too much", `R` resets table, purse and dropped coins, E or Esc closes the panel. Recruit mode: near a Kababayan, E opens a panel with an open hand (grey sleeve, fingers, thumb, palm) with the pouch open; drag coins onto the palm. Exact price shows "Paid!" for 0.5 s, the coins are spent, the panel closes and `TestSubjects.Recruit` runs. Unpaid coins go back to the purse on close (a coin that does not fit falls on the ground at the player's feet); `R` resets the hand. A coin let go over the world (not the box, palm or panels) becomes a world coin: ground or river. |
 | `Script/WorldCoins.cs` | Dropped coins in the world (`YSort/WorldCoins`). Ground coins fall, hop, flip and rest on the ground line (y = 64). A ground coin dropped while the pouch is full (21 coins; a coin held from the pouch counts as inside: `purseCoins.Count + 1 >= PurseCapacity`, passed to `Drop` as `fullPouch`) does not stay: on its ground hit it bounces off the ground (`CoinState.Bounce`) and hops over the bank into the river (first full water rows under it, `BounceDepth` 12 = depth 12; `BounceTime` 0.42 s, `BounceHeight` 24 world px). There it is a river coin: the release direction decides the skips (entry splash plus three skips, with the spout on the sink hit), and with no direction it sinks straight down with the ring and spout at the entry. With fewer than 21 coins in the pouch the coin stays on the ground as before. A new coin added to a full pouch (R key) uses `PopFromPlayer(value, bodyWorld)`: it starts on the player's body (the player origin) with an upward pop (`PopUp` 110 px/s) and a sideways speed (`PopSide` 22 px/s) that is left, right, or small toward the center (picked at random each time); it arcs up and then down to the ground line, and the ground hit bounces it into the river with `ToWater` set (straight sink, ring and spout at the entry, x = where it landed: about 13.6 px left or right of the player, or about 2-3 px off center for the center pop). It never flies from the pouch; the pouch has no coin to show for it. A coin heading for the water draws its sprite on `RiverFx` (above the player), with its shadow still on the ground layer. Checked at noon: R x12 from 9 coins stops at 21 (mixed 1/5/10/25 coins in the pouch); eight R presses at 21 give ring x values -12.8, 13.6, -3.4, -13.6, 13.6, 13.6, -2.1, -13.6 (depth 12, about 1.4 s after the key); frames show the coin pop up from the body, curve left above the head, land on the ground left of the player, drop into the bank and water, then the ring and spout. Checked at noon with real mouse drags: full pouch (9) straight ground drop at x 40 gives one ring at x 40, depth 12 (pouch 9 → 8); pouch with 8 gives no ring and the coin rests on the ground at x -40; reset (9) and a right flick gives rings at x 63.9 → 79.9 → 95.9 → 111.8 (depth 12 → 13.5). The ground and river coin sprite is drawn at `CoinSize` 8 world px per sheet cell (was 12; the coin art inside the 12 px cell is 8 x 9 px, so a coin is about 16 x 18 screen px at zoom 3, was 24 x 27). Walking up to a coin picks it up for the pouch while the pouch has room (under 21 coins): `TryWalkOver(playerX, playerDir)` takes the nearest ground coin within 22 px in front of the walking player, so a coin at the feet stays on the ground; `HasPickupNear(playerX)` reports a coin within 22 px. A coin dropped over the drawn river shape skips three times on the water in the throw direction (each skip lower), then sinks and fades away; a straight drop (no throw speed) does not skip and sinks straight down where it hit the water. The skip direction follows the mouse speed at release (`TrySkipDirection`): right skips right, left skips left, and the downward part sends the skips down-left, down or down-right toward the near bank (a deeper water row), clamped inside the river shape (`ClampToRiver`). An upward part never pulls the coin back to the far bank. With no left, right or downward part, or a raw release speed under 12 world px/s, there is no skip: the coin goes straight to the sink state at the entry point. Each hit splashes foam droplets (1 px specks that fall back) and a splash ring on the water at the landing point and depth. The sink hit (the last skip landing, or the entry point for a straight drop) also raises a little upward water spout at the coin, inside the ring: `SplashSpout`, a 2 px foam column (1 px tip, two short side stubs) that rises to 8 world px and falls back in 0.30 s, drawn on `RiverFx`. Checked at noon: straight drop, small drift and up-only give one ring at the entry (x 60, depth 24) and the coin sinks in place with the spout at the entry; right gives rings at x 60→76→92→108; a purse drag held still and released gives one ring; skip frames show the spout on the coin at the last landing (about 0.84 to 0.98 s after the drop), gone by 1.02 s while the coin still sinks. River effects draw on a child `RiverFx` at z_index 4 so they show above the dirt and water tiles. `ClearAll` removes dropped coins when the purse resets. |
 | `Script/HandCoins.cs` | Coin physics for the recruit hand (palm space: x = screen x, y = screen y / 0.62). Same rules as the store box coins (slide, coin hits, hop, flip, rest), with the palm ellipse rim (`PalmA` 96, `PalmB` 46 / 0.62) instead of the box walls. Used by `Purse`. |
 
@@ -197,6 +207,11 @@ target. The pouch is already open beside the hand. E opens the hand panel (`Purs
   exact price.
   - Box: same as before. Exact price pays and locks the box; "Too much" can be sent back.
   - Recruit hand: same as before. Exact price pays, the newcomer takes the coins and joins.
+  - Craft stone and Pandayan (purse `Pay`/`CanPay`): exact coins first; when the purse has
+    no exact coins, larger coins pay and the change comes back into the pouch as coins
+    (25, 10, 5, 1), so a 5-cost craft, lesson or copy still works with only a 10- or
+    25-coin. `FindPayment` picks the smallest overpay whose change coins fit in the pouch
+    (21); `AddChange` puts them in. Nothing is taken when even that cannot cover the cost.
   - Ground: a coin let go over the world becomes a world coin at the mouse point. It drops,
     hops and rests on the ground line (y = 64). Only while the pouch is full (no room, a held
     coin from the pouch still counts as inside) a coin dropped on the ground bounces off the
@@ -212,18 +227,18 @@ target. The pouch is already open beside the hand. E opens the hand panel (`Purs
     gone for good (until R in the table panel resets the purse test).
   - A coin let go over the table or hand panel (not the box or palm) goes back where it came
     from. A coin let go on the pouch (open mouth or shut sack) goes into the purse.
-- E order: open the table, open the recruit hand, else open the purse.
-  The HUD hint uses the same order: the table's world prompt,
-  "E: Pay 10 to recruit Kababayan", or "E: Open purse".
+- E order: open the table, else the nearest of recruit hand, teach menu and craft menu (`hub.ActionNear`), else open the purse.
+  The HUD hint uses the same rule: the table's world prompt, "E: Pay 10 to recruit Kababayan",
+  "E: Turuan ang Kababayan", "E: Gawa ng kagamitan", or "E: Open purse".
 - `R` adds one coin to the pouch (`AddRandomCoin`), its value picked at random from `AddCoinValues` (1, 5, 10, 25). It does not reset anything. It works with the loose purse open and in the world view (the pouch then shows its inside for 1.2 s while the coin falls in). When the pouch is full (21 coins) the new coin does not go in: it pops out of the player's body in a curve (up then down, to the left, to the right, or a bit toward the center, random each time), lands on the ground and bounces into the river (`Purse.PopCoinFromPlayer` → `WorldCoins.PopFromPlayer`). In the table panel R still resets the game; in the recruit hand it returns the hand coins (coins that do not fit fall at the player's feet and bounce into the river). Dropped coins on the pouch and walk-by pickups need room in the pouch (under 21 coins). Checked: 9 coins, R x12 gives 21 (mixed values); the pouch stays at 21 on each next R, and each pop coin makes one ring at depth 12: x -12.8, 13.6, -3.4, -13.6, 13.6, 13.6, -2.1, -13.6. The loose purse hint line reads "R: add 1 coin      E / Esc: close".
 
-## Test subjects (NPC sprites and placeholder structure shapes)
+## Test subjects (NPC sprites and place looks)
 
-NPCs use their pixel art. Structures still use plain Godot shapes with a name
-label until their art is ready. The prefabs are:
+NPCs use their pixel art. Places are drawn in code with small world-pixel shapes
+(no textures) and a name label. The prefabs are:
 
 - `Scene/TestSubjects/NpcTest.tscn` — `Node2D` + `Shadow` (Polygon2D, drawn first, behind the sprite) + `AnimatedSprite2D` + `Carry` (Polygon2D) + `Name` (Label) + `Marker` (Node2D with `Outline` and `Fill` Polygon2D, the recruit arrow). `Tool` and `Mark` ("!") are added in code.
-- `Scene/TestSubjects/StructureTest.tscn` — `StaticBody2D` + `Body` + `CollisionShape2D` + `Name` + `ProgressBg` + `ProgressFill`.
+- `Scene/TestSubjects/StructureTest.tscn` — `StaticBody2D` + `CollisionShape2D` + `Name` + `ProgressBg` + `ProgressFill` (the look is drawn by `Structure._Draw`, there is no `Body` node).
 
 ### NPC animations
 
@@ -278,17 +293,29 @@ other side of home at each patrol end.
 
 ### Places (nodes in `YSort/TestSubjects`)
 
-| Node | Kind | Start | Position | Shape |
-|---|---|---|---|---|
-| Siga | 0 | built | 160, 64 | orange block 24x14 (the camp / recruitment point) |
-| Bantayan | 1 | built | 290, 64 | brown block 22x58 (guard post) |
-| BahayKubo | 2 | blueprint | 350, 64 | brown block 40x28 |
-| Bukid | 3 | blueprint | 420, 64 | green plot 46x8 |
-| Bakod | 4 | blueprint | 500, 64 | grey block 52x34 |
+| Node | Kind | Start | Position | Footprint | Look (drawn in code) |
+|---|---|---|---|---|---|
+| Siga | 0 | built | 160, 64 | 24x14 | campfire: two stones, two logs, three-tone flame (the base / recruitment point) |
+| Bantayan | 1 | built | 375, 64 | 22x58 | watchtower: bamboo posts, cross braces, deck, ladder, window, thatch roof |
+| BahayKubo | 2 | blueprint | 418, 64 | 40x28 | nipa hut: posts, floor beam, bamboo wall, door, window, thatch gable roof |
+| Bukid | 3 | blueprint | 473, 64 | 46x8 | field: soil bed with seven rice shoots |
+| Bakod | 4 | blueprint | 534, 64 | 52x34 | bamboo fence: two rails, six posts with light caps |
+| Pandayan | 5 | blueprint | 592, 64 | 40x40 | forge and workbench: four posts, open thatch shed roof, stone forge with embers, anvil on a stump, hanging tools |
 
-Every place node sits with its feet on the ground line y = 64. Blueprints show
-as a see-through blue shape with "(blueprint)" in the label and no collision.
-Built places show their own colour and name.
+Every place node sits with its feet on the ground line y = 64. The Siga is the
+base. `TestSubjects.PlaceAroundBase` puts the other places in a row to the
+right of the base fence art (`BaseRightReach` 192 = fence right end from Siga
+x) with `PlaceGap` 12 px between places: x 375, 418, 473, 534, 592 (Pandayan).
+The scene positions match; move the Siga and the row follows it at runtime.
+The Guardia patrol ends also follow the base and the last place
+(`GuardPatrolLeftX` = Siga - 96 = 64, `GuardPatrolRightX` = last place right
+edge + 20 = 632 with Pandayan).
+Blueprints show the same main shape in see-through blue with "(blueprint)" in
+the label and no collision; inner detail marks show when built. Built places
+show their full colours and name. Checked at noon (1920x1080, zoom 3): Siga
+fire, Bantayan tower, and blue silhouettes for Bahay Kubo, Bukid, Bakod and
+Pandayan in the row right of the fence; after `AddBuildProgress(100)` all six
+draw their full look, with label anchors above each height.
 
 ### Villagers (nodes `Kababayan1..4`)
 
@@ -301,7 +328,7 @@ or right of home at 14 px/s, with a random 1.2–1.9 s pause at each end.
 | Manggagawa | 1 | Grey-shirt man, hammer, `Manggagawa` label | Walks to a blueprint, stands 30 px left of it, hammers 25%/s (4 s per build). Takes the next job when done. |
 | Magsasaka | 2 | Grey-shirt man, hoe, `Magsasaka` label | Walks to the Bukid (x - 36), hoes for 3 s, puts the hoe away, carries a yellow crop mark to Siga (x + 26), +1 Ani. Repeats. |
 | Tanod | 3 | Grey-shirt man, spear, `Tanod` label | Walks to the Bantayan (x - 26) and stands guard. No combat yet. |
-| Guardia | 4 | Grey-shirt man, rifle (wooden stock, steel barrel), `Guardia` label | Patrols both sides of the village: 64 (left of Siga) to 564 (right of Bakod) at 16 px/s, short pause at each end. Not recruited, no combat yet. `Guardia1` starts at x 420. |
+| Guardia | 4 | Grey-shirt man, rifle (wooden stock, steel barrel), `Guardia` label | Patrols both sides of the village: 64 (left of Siga) to 632 (right of Pandayan + 20) at 16 px/s, short pause at each end. Not recruited, no combat yet. `Guardia1` starts at x 420. |
 
 ### Alive behaviour
 
@@ -721,6 +748,32 @@ Do not turn on `snap_2d_vertices_to_pixel` together with transforms snap.
 
 ## Known limits and next ideas
 
+- Planned expansion (tools made by hand in minigames, the player teaches
+  villagers one tool at a time, named Guardia officers with memory like the
+  Nemesis system): `docs/MECHANICS_EXPANSION_PLAN.md`. Plan for review. Phase 0
+  (Foundation: `GameEvents`, `VillageState`, `Calendar`, `JobBoard`, no visible
+  change) and phase 1 (Pukpok tool, craft stone, craft and teach menus, Panday
+  minigame, rack, knowledge, tool and knowledge job rule), phase 1b (Asarol
+  with Paghasa, Sibat with Paninimbang, lessons for every tool, one lesson at a
+  time, max 3 tools, Pandayan place and Ipagawa copies) are in; checked by
+  build, headless probes, and a real-input UI walkthrough of phase 1 (recruit
+  hand drag, E at the stone, click a menu row, Panday with a real click and
+  Space, teach menu, student walking to the stone and taking a job). Phase 1b
+  was checked by build and headless probe, then by a real-input walkthrough of
+  phase 1b: Ipagawa row click and copy (paid on completion, rack +1), Paghasa
+  with real mouse drags (6 drags won), Paninimbang with the real mouse (the
+  spear follows the cursor and the hold bar fills to a win), the Pandayan look
+  at noon. The Pukpok win in that walkthrough used the probe win hook after
+  blind Space taps cooled the iron out; real Panday input was checked in
+  phase 1. A later live check with a screenshot (`docs/pandayan_copy_worker.png`):
+  click Ipagawa Pukpok, the worker walks to the forge stand (Pandayan x - 30 =
+  562) and works there facing the forge; the copy waits at the forge when the
+  purse cannot pay (3 coins) and finishes when the purse can pay again.
+- Coin fit: fixed by change in `Purse.Pay`. The start purse (63) pays the early
+  loop without the R key: a headless probe runs recruit, craft Pukpok, teach
+  Pukpok, craft Asarol, recruit, teach Asarol (5 from a 25-coin), craft Sibat
+  and teach Sibat (8 from a 10-coin) and ends with 7 coins. The table box and
+  the recruit hand still need the exact price.
 - No enemies yet. Era-appropriate threat ideas: Guardia Civil / Spanish soldiers or tulisan. The next wave should use the same test shapes.
 - No jump, no pathfinding, no save/load, no combat balance.
 - The player can walk off the drawn map (the floor is an infinite line) and the camera has no limits.

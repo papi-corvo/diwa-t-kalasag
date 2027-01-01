@@ -5,8 +5,6 @@
 [node name="StructureTest" type="StaticBody2D" unique_id=1788853488]
 script = ExtResource("1_str")
 
-[node name="Body" type="Polygon2D" parent="." unique_id=559674067]
-
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1220193571]
 
 [node name="Name" type="Label" parent="." unique_id=1286219925]

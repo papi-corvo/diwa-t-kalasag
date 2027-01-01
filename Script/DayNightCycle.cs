@@ -168,6 +168,7 @@ public partial class DayNightCycle : CanvasModulate
     private readonly Vector4[] rainHits = new Vector4[MaxRainHits];
     private double weatherClock;
     private Vector2 camCenter;
+    private int day = 1; // day number raised with GameEvents.DayAdvanced on each midnight wrap
 
     public override void _Ready()
     {
@@ -197,7 +198,16 @@ public partial class DayNightCycle : CanvasModulate
     public override void _Process(double delta)
     {
         if (DayLengthSeconds > 0f)
-            TimeOfDay = Mathf.PosMod(TimeOfDay + (float)delta / DayLengthSeconds, 1f);
+        {
+            float next = TimeOfDay + (float)delta / DayLengthSeconds;
+            int wraps = Mathf.FloorToInt(next);
+            if (wraps > 0)
+            {
+                day += wraps;
+                GameEvents.RaiseDayAdvanced(day);
+            }
+            TimeOfDay = Mathf.PosMod(next, 1f);
+        }
         if (!Mathf.IsEqualApprox(RainAmount, RainTarget))
             RainAmount = Mathf.MoveToward(RainAmount, RainTarget, (float)delta / RainFadeSeconds);
         weatherClock += delta;

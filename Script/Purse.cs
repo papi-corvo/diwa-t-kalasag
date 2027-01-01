@@ -116,6 +116,135 @@ public partial class Purse : Control
     public Rect2 PurseRect => purseRect;
     public int CoinsInPurse => purseCoins.Count;
 
+    // Total coin value in the purse.
+    public int TotalValue
+    {
+        get
+        {
+            int total = 0;
+            foreach (PurseCoin c in purseCoins) total += c.Value;
+            return total;
+        }
+    }
+
+    // Probe hook: put one coin of this value into the pouch (probes pay exact costs without
+    // mouse drags). False when the pouch is full.
+    public bool DebugAddCoin(int value) => AddPurseCoin(value);
+
+    // True when the purse can pay this amount: exact coins first, else larger coins with change.
+    public bool CanPay(int amount)
+    {
+        if (amount <= 0) return true;
+        return FindPayment(amount, new int[PayValues.Length], out _);
+    }
+
+    // Pay from the purse (craft cost, lesson cost, Pandayan copy). Exact coins first. When the
+    // purse has no exact coins, larger coins pay and the change comes back into the pouch as
+    // coins, so early crafts and lessons do not run out of 5-coins. False and nothing taken when
+    // the purse cannot cover the amount.
+    public bool Pay(int amount)
+    {
+        if (amount <= 0) return true;
+        int[] pick = new int[PayValues.Length];
+        if (!FindPayment(amount, pick, out int change)) return false;
+        for (int i = 0; i < PayValues.Length; i++)
+        {
+            int n = pick[i];
+            for (int j = purseCoins.Count - 1; j >= 0 && n > 0; j--)
+            {
+                if (purseCoins[j].Value != PayValues[i]) continue;
+                purseCoins.RemoveAt(j);
+                n--;
+            }
+        }
+        AddChange(change);
+        QueueRedraw();
+        return true;
+    }
+
+    private static readonly int[] PayValues = { 25, 10, 5, 1 };
+
+    // Coins to take from the purse for this amount (counts in PayValues order), and the change
+    // to put back. Exact coins first; else the smallest overpay whose change fits in the pouch.
+    private bool FindPayment(int amount, int[] pick, out int change)
+    {
+        change = 0;
+        int[] counts = CountByValue();
+        if (FindPay(counts, PayValues, 0, amount, pick)) return true;
+
+        int bestSum = int.MaxValue;
+        int bestChangeCoins = int.MaxValue;
+        int[] best = null;
+        for (int a = 0; a <= counts[0]; a++)
+        for (int b = 0; b <= counts[1]; b++)
+        for (int c = 0; c <= counts[2]; c++)
+        for (int d = 0; d <= counts[3]; d++)
+        {
+            int n = a + b + c + d;
+            if (n == 0) continue;
+            int sum = a * PayValues[0] + b * PayValues[1] + c * PayValues[2] + d * PayValues[3];
+            if (sum < amount || sum > bestSum) continue;
+            int back = sum - amount;
+            int backCoins = ChangeCount(back);
+            if (sum == bestSum && backCoins >= bestChangeCoins) continue;
+            if (purseCoins.Count - n + backCoins > PurseCapacity) continue;
+            bestSum = sum;
+            bestChangeCoins = backCoins;
+            best = new[] { a, b, c, d };
+        }
+        if (best == null) return false;
+        for (int i = 0; i < pick.Length; i++) pick[i] = best[i];
+        change = bestSum - amount;
+        return true;
+    }
+
+    // Number of coins needed to give this much change in the usual values (25, 10, 5, 1).
+    private static int ChangeCount(int value)
+    {
+        return value / 25 + (value % 25) / 10 + (value % 10) / 5 + value % 5;
+    }
+
+    // Put the change back in the pouch as coins.
+    private void AddChange(int value)
+    {
+        if (value <= 0) return;
+        foreach (int v in PayValues)
+        {
+            int n = value / v;
+            for (int i = 0; i < n; i++) AddPurseCoin(v);
+            value %= v;
+        }
+    }
+
+    private int[] CountByValue()
+    {
+        int[] counts = new int[PayValues.Length];
+        foreach (PurseCoin c in purseCoins)
+        {
+            for (int i = 0; i < PayValues.Length; i++)
+            {
+                if (c.Value == PayValues[i]) { counts[i]++; break; }
+            }
+        }
+        return counts;
+    }
+
+    // Pick coins that add up exactly to amount (big values first).
+    private static bool FindPay(int[] counts, int[] values, int index, int amount, int[] pick)
+    {
+        if (amount == 0) return true;
+        if (index >= values.Length) return false;
+        int v = values[index];
+        int max = Mathf.Min(counts[index], amount / v);
+        for (int k = max; k >= 0; k--)
+        {
+            pick[index] = k;
+            if (FindPay(counts, values, index + 1, amount - k * v, pick)) return true;
+        }
+        pick[index] = 0;
+        return false;
+    }
+
     // True while the pouch has room for one more coin (PurseCapacity 21 is the most).
     private bool HasPurseRoom => purseCoins.Count < PurseCapacity;
 
@@ -504,6 +633,7 @@ public partial class Purse : Control
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (!(@event is InputEventKey key) || !key.Pressed || key.Echo || key.Keycode != Key.R) return;
+        if (hub != null && hub.CraftOpen) return;
         if (!IsOpen)
         {
             // World view: the coin falls in from the top of the pouch and the pouch shows a moment.
@@ -572,6 +702,16 @@ public partial class Purse : Control
         float dt = (float)delta;
         ApplySize(Size);
 
+        bool interact = Input.IsActionJustPressed("Interact");
+        bool cancel = Input.IsActionJustPressed("ui_cancel");
+
+        // The craft panel (HUD/Craft) takes E / Esc while it is open: here only close it.
+        if (hub != null && hub.CraftOpen)
+        {
+            if (interact || cancel) hub.CloseCraft();
+            return;
+        }
+
         // Mouse speed while dragging a coin: smoothed over the last frames.
         if (held != null && dt > 0f)
         {
@@ -582,8 +722,6 @@ public partial class Purse : Control
 
         if (StepPurseCoins(dt)) QueueRedraw(); // purse coins spring to slots and hop
 
-        bool interact = Input.IsActionJustPressed("Interact");
-        bool cancel = Input.IsActionJustPressed("ui_cancel");
         if (IsOpen)
         {
             if (mode == PanelMode.Table)
@@ -621,8 +759,8 @@ public partial class Purse : Control
             QueueRedraw();
         }
 
-        // The pouch opens by itself near the table or a Kababayan, and for a moment after a pickup.
-        bool inRange = (table != null && table.PlayerNear) || (hub != null && hub.RecruitTarget != null);
+        // The pouch opens by itself near the table, a Kababayan or the craft stone, and after a pickup.
+        bool inRange = (table != null && table.PlayerNear) || (hub != null && hub.ActionNear != NearAction.None);
         if (peekTimer > 0f) peekTimer = Mathf.Max(0f, peekTimer - dt);
         if (inRange) OpenPouch();
         else if (peekTimer > 0f) OpenPouch(false);
@@ -634,9 +772,12 @@ public partial class Purse : Control
 
         if (!interact) return;
 
-        // E opens the table, the recruit hand, or the purse alone.
+        // E opens the table, or the nearest of the recruit hand, the teach menu and the craft
+        // menu (hub.ActionNear), or the purse alone.
         if (table != null && table.PlayerNear) Open();
-        else if (hub != null && hub.RecruitTarget != null) OpenRecruit(hub.RecruitTarget);
+        else if (hub != null && hub.ActionNear == NearAction.Recruit) OpenRecruit(hub.ActionNpc);
+        else if (hub != null && hub.ActionNear == NearAction.Teach) hub.OpenTeach(hub.ActionNpc);
+        else if (hub != null && hub.ActionNear == NearAction.Craft) hub.OpenCraft();
         else OpenLoose();
     }
 
@@ -692,6 +833,7 @@ public partial class Purse : Control
     // and the release point decides where the coin goes.
     public override void _GuiInput(InputEvent @event)
     {
+        if (hub != null && hub.CraftOpen) return;
         if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
         {
             if (mb.Pressed) OnPress(mb.Position);

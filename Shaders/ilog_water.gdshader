@@ -45,16 +45,16 @@ uniform float pixel_size : hint_range(1.0, 8.0) = 1.0;
 
 group_uniforms mirror;
 // 1 = true mirror, >1 squashes the mirror toward the surface.
-uniform float reflection_stretch : hint_range(0.5, 2.0) = 1.0;
-uniform float reflectivity : hint_range(0.0, 1.0) = 0.55;
+uniform float reflection_stretch : hint_range(0.5, 2.0) = 1.15;
+uniform float reflectivity : hint_range(0.0, 1.0) = 0.68;
 // Reflectivity lost at the bottom of the water (0..1).
 uniform float deep_fade : hint_range(0.0, 1.0) = 0.6;
 // World depth (px below the surface) where the water reaches the deep colour.
-uniform float fade_depth = 90.0;
+uniform float fade_depth = 115.0;
 
 group_uniforms color;
 uniform vec3 water_color : source_color = vec3(0.23, 0.33, 0.33);
-uniform vec3 deep_color : source_color = vec3(0.08, 0.13, 0.17);
+uniform vec3 deep_color : source_color = vec3(0.14, 0.19, 0.23);
 uniform vec3 edge_color : source_color = vec3(0.62, 0.74, 0.70);
 uniform vec4 foam_color : source_color = vec4(0.80, 0.95, 0.96, 1.0);
 // Day/night colour (white = full day), set by Script/DayNightCycle.cs.
@@ -96,7 +96,7 @@ uniform float flat_far : hint_range(0.05, 0.5) = 0.24;
 uniform float flat_near : hint_range(0.1, 0.8) = 0.45;
 
 group_uniforms glints;
-uniform float glint_amount : hint_range(0.0, 1.0) = 0.35;
+uniform float glint_amount : hint_range(0.0, 1.0) = 0.55;
 
 group_uniforms;
 // Filled by Script/Ilog.cs. World units. x, depth, age in seconds.
@@ -334,7 +334,7 @@ void fragment() {
 	float glint_cut = mix(0.80, 0.73, persp);  // noise cut: longer dashes near the bottom
 	float glint_fade = mix(1.0, 0.65, k);      // stay visible deep in the river
 	float glint = step(glint_cut, g) * step(glint_gate, hash21(vec2(gz, 9.0))) * grow * glint_fade;
-	col = mix(col, edge_color, glint * glint_amount);
+	col = mix(col, foam_color.rgb, glint * glint_amount);
 	// Splash ring: the thin line now mixes to the brighter foam colour (was
 	// edge_color at 0.55) so the thin arc reads in daylight.
 	col = mix(col, foam_color.rgb, clamp(ring, 0.0, 1.0) * 0.70);
